@@ -31,10 +31,12 @@
       </div>
 
       <section id="chapter" class="paper-card" aria-labelledby="chapter-title" hidden>
-        <h2 id="chapter-title">第一缕风</h2>
-        <p id="chapter-note">拾起三片银杏叶，送到古树根旁。</p>
-        <p id="chapter-progress"></p>
-        <button id="care" class="ink-pill" type="button" hidden>照料古树</button>
+        <h2 id="chapter-title">栖风谷</h2>
+        <p id="chapter-note">轻点落字，拖动拂风。</p>
+        <div id="view-controls" role="group" aria-label="移动画卷视野" hidden>
+          <button id="view-stream" class="paper-pill" type="button">望溪</button>
+          <button id="view-tree" class="paper-pill" type="button">望树</button>
+        </div>
       </section>
 
       <section id="inscriptions-panel" class="paper-card" aria-labelledby="inscriptions-title" hidden>
@@ -42,15 +44,9 @@
         <ol id="inscriptions"></ol>
       </section>
 
-      <div id="leaf-controls" hidden>
-        <button class="leaf-target" data-leaf="0" type="button" aria-label="拾起第一片银杏叶"></button>
-        <button class="leaf-target" data-leaf="1" type="button" aria-label="拾起第二片银杏叶"></button>
-        <button class="leaf-target" data-leaf="2" type="button" aria-label="拾起第三片银杏叶"></button>
-      </div>
-
       <nav id="actions" aria-label="画卷操作">
         <button id="write" class="paper-pill" type="button" disabled>落一字</button>
-        <button id="toggle" class="ink-pill" type="button" disabled><span id="toggle-label">展卷</span><span aria-hidden="true">→</span></button>
+        <button id="toggle" class="ink-pill" type="button" disabled><span id="toggle-label">展卷</span></button>
       </nav>
       <p id="gesture" aria-hidden="true">也可横拨墨线，听一声回响。</p>
       <p id="feedback" class="paper-pill" role="status" hidden></p>
@@ -62,10 +58,12 @@
     <dialog id="composer" class="paper-card" aria-labelledby="composer-title">
       <form id="inscription">
         <label id="composer-title" for="word">在此落字</label>
-        <input id="word" name="word" type="text" placeholder="如：微风、梅花、月光" maxlength="64" autocomplete="off" enterkeyhint="done" required>
+        <input id="word" name="word" type="text" placeholder="如：风、雨、花、燕" maxlength="64" autocomplete="off" enterkeyhint="done" required>
+        <p id="ground-note"></p>
         <p id="form-error" role="alert" hidden></p>
         <div class="composer-actions">
           <button id="cancel" class="paper-pill" type="button">收笔</button>
+          <button id="wake" class="paper-pill" type="button" hidden></button>
           <button id="submit" class="ink-pill" type="submit">落墨</button>
         </div>
       </form>

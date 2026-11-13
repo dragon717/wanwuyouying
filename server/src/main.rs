@@ -1,3 +1,4 @@
+mod valley;
 mod world;
 
 use axum::{
@@ -102,8 +103,16 @@ fn lock(store: &SharedStore) -> Result<MutexGuard<'_, Store>, ApiError> {
 }
 
 async fn get_state(State(store): State<SharedStore>) -> Result<Json<Value>, ApiError> {
-    let store = lock(&store)?;
-    Ok(Json(json!(store.world.snapshot(store.now()))))
+    let mut store = lock(&store)?;
+    let now = store.now();
+    let mut next = store.world.clone();
+    if next.advance(now) {
+        store.commit(next).map_err(|error| {
+            eprintln!("存档写入失败：{error}");
+            ApiError::Internal
+        })?;
+    }
+    Ok(Json(json!(store.world.snapshot(now))))
 }
 
 async fn post_event(
@@ -113,7 +122,9 @@ async fn post_event(
     let mut store = lock(&store)?;
     let now = store.now();
     let mut next = store.world.clone();
-    if next.apply(event, now).map_err(ApiError::Invalid)? {
+    let advanced = next.advance(now);
+    let played = next.apply(event, now).map_err(ApiError::Invalid)?;
+    if advanced || played {
         store.commit(next).map_err(|error| {
             eprintln!("存档写入失败：{error}");
             ApiError::Internal

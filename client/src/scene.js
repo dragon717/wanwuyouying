@@ -2,42 +2,61 @@ import {
   Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial,
   Sprite, SpriteMaterial, SRGBColorSpace, TextureLoader, WebGLRenderer,
 } from 'three';
+import { LINE_Y, clamp, coverFor, distance, ease, fishPoint, inWater, leafPoint, mix, riverPoint, terrain } from './terrain.js';
 
-export const LINE_Y = 0.53;
-export const EXAMPLE_WORDS = ['风', '水', '花', '月'];
+const STILL = ['valley', 'valley-before', 'line', 'dot', 'sprig'];
+const CELLS = { bird: 6, fish: 6, wind: 4, water: 4, flower: 6, leaf: 4, rain: 4, moon: 4, mountain: 4, ink: 4, bank: 3, droplets: 4 };
+const WAKEABLE = ['wind', 'water', 'rain'];
+const CROWN = [[.474, .330], [.594, .247], [.641, .116], [.791, .210], [.894, .164]];
+const TAU = Math.PI * 2;
+const PATROL_MS = 13_500;
 
-const ART = [
-  'valley', 'valley-before', 'line', 'dot', 'leaf', 'sprig', 'breeze', 'wind', 'water',
-  'flower', 'bird', 'moon', 'rain', 'mountain', 'fish',
-];
-const HAND_LEAVES = [[.603, .708], [.718, .744], [.849, .727]];
-const WIND_LEAVES = [[.571, .761], [.895, .788], [.922, .647]];
-const CROWN = [[.567, .351], [.632, .283], [.689, .123], [.768, .204], [.886, .192]];
-const ROOT = [.752, .695];
-const MOTION = {
-  wind:     [1.5, 1.15, .12, .9],
-  water:    [1.0, .24, .22, 1.4],
-  flower:   [1.0, .15, .26, .9],
-  leaf:     [.7, .33, .26, .9],
-  bird:     [1.1, 1.05, .4, 1.4],
-  moon:     [1.2, .08, .18, .55],
-  rain:     [1.1, .10, .29, 1.1],
-  mountain: [1.3, .08, .06, .65],
-  fish:     [1.0, .69, .23, 1.25],
-  ink:      [.2, .05, .08, .7],
-};
+function patrol(mark, index, now) {
+  const [x, y] = terrain.perches[index % terrain.perches.length];
+  const age = Math.max(0, now - mark.awakened);
+  const angle = age / PATROL_MS * TAU + index * 1.7;
+  const settle = ease(clamp(age / 2200));
+  return [
+    mix(mark.x, clamp(x + Math.sin(angle) * .116, .04, .97), settle),
+    mix(mark.y, clamp(y + Math.cos(angle) * .068, .075, .76), settle),
+  ];
+}
 
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-const mix = (a, b, t) => a + (b - a) * t;
-const ease = (t) => t * t * (3 - 2 * t);
+function birdRoute(mark, index, now, flight) {
+  if (!flight) return patrol(mark, index, now);
+  const departure = flight.starts - 1350;
+  const home = flight.lands + 1900;
+  const from = [flight.from[0], flight.from[1] - .048];
+  const to = [flight.to[0], flight.to[1] - .031];
+  const segment = (a, b, t, lift) => {
+    const p = ease(clamp(t));
+    return [mix(a[0], b[0], p), mix(a[1], b[1], p) - Math.sin(p * Math.PI) * lift];
+  };
+  if (now < flight.starts) return segment(patrol(mark, index, departure), from, (now - departure) / 1350, .052);
+  if (now < flight.lands) return segment(from, to, (now - flight.starts) / (flight.lands - flight.starts), .20);
+  return segment(to, patrol(mark, index, home), (now - flight.lands) / 1900, .062);
+}
 
-function loadArt() {
+async function loadArt() {
   const loader = new TextureLoader();
-  return Promise.all(ART.map(async (name) => {
-    const texture = await loader.loadAsync(`/art/${name}.webp`);
-    texture.colorSpace = SRGBColorSpace;
-    return [name, texture];
-  })).then(Object.fromEntries);
+  const files = [...STILL.map((name) => [name, '/art/' + name + '.webp']),
+    ...Object.keys(CELLS).map((name) => [name, '/art/animation/' + name + '.webp'])];
+  return Object.fromEntries(await Promise.all(files.map(async ([name, url]) => {
+    const image = await loader.loadAsync(url);
+    image.colorSpace = SRGBColorSpace;
+    return [name, Array.from({ length: CELLS[name] ?? 1 }, (_, frame) => {
+      if (frame === 0 && !CELLS[name]) return image;
+      const texture = image.clone();
+      const count = CELLS[name];
+      const inset = .7 / image.image.naturalWidth;
+      texture.offset.x = frame / count + inset;
+      texture.repeat.x = 1 / count - 2 * inset;
+      texture.generateMipmaps = false;
+      texture.minFilter = texture.magFilter;
+      texture.needsUpdate = true;
+      return texture;
+    })];
+  })));
 }
 
 export class InkScene {
@@ -50,21 +69,21 @@ export class InkScene {
     this.art = art;
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
     this.scene = new Scene();
-    this.camera = new OrthographicCamera(0, 1, 1, 0, 0.1, 20);
+    this.camera = new OrthographicCamera(0, 1, 1, 0, .1, 20);
     this.camera.position.z = 4;
     this.renderer = new WebGLRenderer({ alpha: true, antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setClearColor(0, 0);
     host.append(this.renderer.domElement);
-
     this.valley = new Mesh(new PlaneGeometry(1, 1), new ShaderMaterial({
       transparent: true,
       depthTest: false,
       depthWrite: false,
       uniforms: {
-        paper: { value: art['valley-before'] },
-        tended: { value: art.valley },
+        paper: { value: art['valley-before'][0] },
+        tended: { value: art.valley[0] },
         revival: { value: 0 },
+        moonlight: { value: 0 },
         opening: { value: 0 },
         lineOrigin: { value: .47 },
       },
@@ -80,6 +99,7 @@ export class InkScene {
         uniform float opening;
         uniform float lineOrigin;
         uniform float revival;
+        uniform float moonlight;
         varying vec2 inkUv;
         void main() {
           float drift = sin(inkUv.x * 26.) * .022 + sin(inkUv.x * 99.) * .008;
@@ -90,23 +110,24 @@ export class InkScene {
           edge = mix(edge, 1., smoothstep(.87, 1., opening));
           float crown = smoothstep(.34, .46, inkUv.x) * smoothstep(.49, .63, inkUv.y);
           vec4 paint = mix(texture2D(paper, inkUv), texture2D(tended, inkUv), revival * crown);
-          gl_FragColor = vec4(paint.rgb, edge);
+          vec3 dusk = paint.rgb * vec3(.52, .66, .80) + vec3(.019, .030, .052);
+          gl_FragColor = vec4(mix(paint.rgb, dusk, moonlight), edge);
           #include <colorspace_fragment>
         }`,
     }));
     this.scene.add(this.valley);
 
-    this.line = this.sprite('line', 1);
-    this.marks = new Map();
-    this.leaves = [...HAND_LEAVES, ...WIND_LEAVES].map(() => this.sprite('leaf', 3));
-    this.sprigs = CROWN.map(() => this.sprite('sprig', 2));
-    this.breeze = this.sprite('breeze', 4);
+    this.line = this.sprite('line', 2);
+    this.actors = new Map();
+    this.cels = new Map();
     this.progress = 0;
     this.target = 0;
     this.state = null;
+    this.clock = 0;
     this.received = 0;
-    this.gathers = new Map();
     this.lastFrame = performance.now();
+    this.tree = 0;
+    this.offset = 0;
     this.resize();
     new ResizeObserver(() => this.resize()).observe(host);
     this.renderer.setAnimationLoop((now) => this.draw(now));
@@ -114,7 +135,7 @@ export class InkScene {
 
   sprite(name, order) {
     const sprite = new Sprite(new SpriteMaterial({
-      map: this.art[name], transparent: true, depthTest: false, depthWrite: false,
+      map: this.art[name][0], transparent: true, depthTest: false, depthWrite: false,
     }));
     sprite.visible = false;
     sprite.renderOrder = order;
@@ -122,199 +143,304 @@ export class InkScene {
     return sprite;
   }
 
+  cel(name, index, order) {
+    const key = name + '/' + index;
+    if (!this.cels.has(key)) this.cels.set(key, this.sprite(name, order));
+    return this.cels.get(key);
+  }
+
   resize() {
     const { width, height } = this.host.getBoundingClientRect();
     this.width = Math.max(width, 1);
     this.height = Math.max(height, 1);
-    this.size = clamp(Math.min(width, height) * .085, 35, 83);
+    this.cover = coverFor(this.width, this.height);
     this.camera.right = this.width;
     this.camera.top = this.height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.width, this.height, false);
+    this.reframe();
+  }
 
-    const coverWidth = Math.max(this.width, this.height * 1.5);
-    const coverHeight = coverWidth / 1.5;
-    const left = clamp(this.width * .55 - coverWidth * .745, this.width - coverWidth, 0);
-    const top = clamp(this.height * .53 - coverHeight * .53, this.height - coverHeight, 0);
-    this.cover = { width: coverWidth, height: coverHeight, left, top };
-    this.valley.position.set(left + coverWidth / 2, this.height - top - coverHeight / 2, 0);
-    this.valley.scale.set(coverWidth, coverHeight, 1);
-    this.valley.material.uniforms.lineOrigin.value = 1 - (this.height * LINE_Y - top) / coverHeight;
+  reframe() {
+    const { width, height, left, top, min } = this.cover;
+    this.left = clamp(left + this.offset, min, 0);
+    this.valley.position.set(this.left + width / 2, this.height - top - height / 2, 0);
+    this.valley.scale.set(width, height, 1);
+    this.valley.material.uniforms.lineOrigin.value = 1 - (this.height * LINE_Y - top) / height;
     this.onResize?.();
   }
 
-  screen([u, v]) {
-    const { left, top, width, height } = this.cover;
-    const x = left + u * width;
-    // Keep leaf targets reachable when a narrow viewport crops the painting.
-    return [clamp(x, 28, Math.max(28, this.width - 28)), top + v * height];
+  pan(dx) {
+    this.offset = clamp(this.left + dx, this.cover.min, 0) - this.cover.left;
+    this.reframe();
   }
 
-  leafPosition(index) {
-    return this.screen(HAND_LEAVES[index]);
+  screen([u, v]) {
+    return [this.left + u * this.cover.width, this.cover.top + v * this.cover.height];
+  }
+
+  normalized(x, y) {
+    return [clamp((x - this.left) / this.cover.width), clamp((y - this.cover.top) / this.cover.height)];
+  }
+
+  now(time = performance.now()) {
+    return this.clock + time - this.received;
+  }
+
+  leafAt(at) {
+    return this.state.valley?.leaves.some((leaf) =>
+      !leaf.nestled && distance(leafPoint(leaf, this.reduced.matches ? leaf.lands : this.now()), at) < .04);
+  }
+
+  wakeAt(x, y) {
+    const at = this.normalized(x, y);
+    return this.state.marks.findLast((mark) =>
+      WAKEABLE.includes(mark.motif) && distance([mark.x, mark.y], at) < 18 / this.cover.height);
   }
 
   setState(state) {
-    const now = performance.now();
+    const time = performance.now();
     this.target = state.dimension === 'scroll' ? 1 : 0;
-    if (!this.state || this.reduced.matches) this.progress = this.target;
-    state.gathered.forEach((gathered, index) => {
-      if (gathered && this.state && !this.state.gathered[index]) this.gathers.set(index, now);
-    });
+    if (!this.state || this.reduced.matches) {
+      this.progress = this.target;
+      this.tree = state.valley?.tree_health ?? 0;
+    }
+    this.clock = state.now;
+    this.received = time;
+    this.state = state;
     for (const mark of state.marks) {
-      if (this.marks.has(mark.id)) continue;
-      this.marks.set(mark.id, {
-        ...mark,
-        dot: this.sprite('dot', 9),
-        image: this.sprite(mark.motif === 'ink' ? 'dot' : mark.motif, 8),
-        born: this.state ? now : -10_000,
+      if (this.actors.has(mark.id)) continue;
+      this.actors.set(mark.id, {
+        dot: this.sprite('dot', 21),
+        sprite: ['bird', 'fish', 'moon', 'ink', ...WAKEABLE].includes(mark.motif)
+          ? this.sprite(WAKEABLE.includes(mark.motif) ? 'ink' : mark.motif, 7) : null,
+        entered: time,
       });
     }
-    this.received = now;
-    this.state = state;
-    this.draw(now);
+    this.draw(time);
   }
 
-  place(sprite, x, y, width, opacity, rotation = 0, vertical = 1) {
-    sprite.visible = opacity > .01;
+  place(sprite, name, frame, x, y, width, opacity, angle = 0, flip = false, stretch = 1) {
+    sprite.visible = opacity > .012 && x > -width && x < this.width + width;
     if (!sprite.visible) return;
-    const { naturalWidth, naturalHeight } = sprite.material.map.image;
+    const image = this.art[name][frame].image;
+    const height = width * image.naturalHeight * this.art[name].length / image.naturalWidth * stretch;
     sprite.position.set(x, this.height - y, 0);
-    sprite.scale.set(width, width * naturalHeight / naturalWidth * vertical, 1);
-    sprite.material.opacity = clamp(opacity, 0, 1);
-    sprite.material.rotation = rotation;
+    sprite.scale.set(width, height, 1);
+    sprite.material.rotation = angle;
+    sprite.material.opacity = clamp(opacity);
+    // SpriteMaterial uses shared atlas coordinates. Mirror the entire sprite in its vertex shader
+    // via the signed UV transform while keeping the billboard geometry and world anchor fixed.
+    sprite.material.map = flip ? this.flipped(name, frame) : this.art[name][frame];
   }
 
-  draw(now) {
-    const elapsed = clamp(now - this.lastFrame, 0, 60);
-    this.lastFrame = now;
-    if (this.reduced.matches) this.progress = this.target;
-    else if (this.progress !== this.target) {
-      this.progress += clamp(this.target - this.progress, -elapsed / 1250, elapsed / 1250);
+  flipped(name, frame) {
+    const key = name + '/flip/' + frame;
+    this.flips ??= new Map();
+    if (!this.flips.has(key)) {
+      const texture = this.art[name][frame].clone();
+      texture.offset.x += texture.repeat.x;
+      texture.repeat.x *= -1;
+      texture.needsUpdate = true;
+      this.flips.set(key, texture);
     }
-    const opening = ease(this.progress);
-    this.valley.visible = opening > .001;
-    this.valley.material.uniforms.opening.value = opening;
-    const pluck = this.plucked ? (now - this.plucked) / 1000 : 1;
-    const swing = this.reduced.matches ? 0 : Math.sin(pluck * 27) * Math.max(0, 1 - pluck * 2);
-    const lineHeight = clamp(540 / this.width, .32, 1.13);
-    this.place(this.line, this.width / 2, this.height * LINE_Y + 3 * swing,
-      this.width * 1.04, 1 - opening, swing * .002, lineHeight * (1 + Math.abs(swing) * 1.6));
+    return this.flips.get(key);
+  }
 
-    for (const mark of this.marks.values()) this.drawMark(mark, now, opening);
-    if (this.state) this.drawLeaves(now, clamp((opening - .45) / .55, 0, 1));
+  paint(name, index, frame, at, width, opacity, order, angle = 0, flip = false, grounded = false) {
+    const sprite = this.cel(name, index, order);
+    sprite.renderOrder = order;
+    const [x, y] = this.screen(at);
+    const image = this.art[name][frame].image;
+    const offset = grounded ? width * image.naturalHeight * this.art[name].length / image.naturalWidth * .42 : 0;
+    this.place(sprite, name, frame, x, y - offset, width, opacity, angle, flip);
+  }
+
+  draw(time) {
+    const dt = clamp(time - this.lastFrame, 0, 60);
+    this.lastFrame = time;
+    const reduced = this.reduced.matches;
+    this.progress = reduced ? this.target : this.progress + clamp(this.target - this.progress, -dt / 1250, dt / 1250);
+    const opening = ease(this.progress);
+    const clock = this.now(time);
+    this.valley.visible = opening > .001;
+    const uniform = this.valley.material.uniforms;
+    uniform.opening.value = opening;
+    const valley = this.state?.valley;
+    const health = valley?.tree_health ?? 0;
+    this.tree = reduced ? health : mix(this.tree, health, dt / 320);
+    uniform.revival.value = ease(clamp(this.tree * 1.55 - .08));
+    const moons = this.state?.marks.filter((mark) => mark.motif === 'moon' && mark.awakened != null) ?? [];
+    const moon = moons.at(-1);
+    const night = moon ? .70 + .30 * Math.cos(TAU * Math.max(0, clock - moon.awakened) / 48_000) : 0;
+    uniform.moonlight.value = moon ? night * .84 * ease(clamp((clock - moon.awakened) / 2200)) : 0;
+
+    const age = this.plucked ? (time - this.plucked) / 1000 : 1;
+    const swing = reduced ? 0 : Math.sin(age * 27) * Math.max(0, 1 - age * 2);
+    this.place(this.line, 'line', 0, this.width / 2, this.height * LINE_Y + 3 * swing,
+      this.width * 1.04, 1 - opening, swing * .002, false, clamp(540 / this.width, .32, 1.13));
+    for (const sprite of this.cels.values()) sprite.visible = false;
+    const reveal = clamp((opening - .28) / .72);
+    if (valley && reveal > .001) this.drawValley(valley, clock, reveal, reduced);
+    for (const [i, mark] of (this.state?.marks ?? []).entries()) this.drawMark(mark, i, time, clock, opening, reveal, reduced);
     this.renderer.render(this.scene, this.camera);
   }
 
-  drawMark(mark, now, opening) {
-    const reduced = this.reduced.matches;
-    const age = Math.max(0, (now - mark.born) / 1000);
-    const inked = reduced ? 1 : ease(clamp((age - .15) * 2.25, 0, 1));
-    const x = clamp(mark.x * this.width, 7, this.width - 7);
-    const y = mix(LINE_Y, mark.y, opening) * this.height;
-    const [scale, driftX, driftY, rate] = MOTION[mark.motif] ?? MOTION.ink;
-    const phase = now / 1000 * rate + mark.x * 7 + mark.y * 3;
-    const animate = reduced ? 0 : Math.sin(phase);
-    const lift = reduced ? 0 : Math.cos(phase);
-    const size = this.size * scale * (.6 + .4 * inked);
-    const px = x + this.size * driftX * animate;
-    let py = y + this.size * driftY * lift;
-    let turn = animate * .07;
-    let spread = 1;
-    let height = 1 + .025 * animate;
-    let opacity = .88 + .10 * animate;
+  drawValley(valley, now, alpha, reduced) {
+    const width = this.cover.width;
+    const seconds = now / 1000;
+    for (const [i, patch] of valley.moisture.entries()) {
+      const wet = ease(clamp((now - patch.since) / 900));
+      this.paint('bank', i, 0, patch.at, width * (.112 + .025 * patch.amount), alpha * (.35 + .37 * patch.amount) * wet, 1);
+      this.paint('bank', 90 + i, 1, patch.at, width * .062, alpha * patch.amount * wet * .88, 10, 0, false, true);
+      if (distance(patch.at, terrain.root) > .072 && inWater([patch.at[0] - .064, patch.at[1]], valley.rocks)) {
+        this.paint('bank', 180 + i, 2, patch.at, width * .084, alpha * patch.amount * wet * .58, 2);
+      }
+    }
+
+    for (const [i, rock] of valley.rocks.entries()) {
+      const frame = reduced ? 3 : Math.floor(clamp((now - rock.since) / 320, 0, 3));
+      this.paint('mountain', i, frame, rock.at, width * .124, alpha, 11, 0, false, true);
+      if (rock.in_water) {
+        const downstream = [rock.at[0] + .016, rock.at[1] + .016];
+        this.paint('water', 140 + i, reduced ? 2 : Math.floor(seconds * 3 + i) % 4,
+          downstream, width * .084, alpha * .42, 4);
+      }
+    }
+
+    for (const [i, plant] of valley.plants.entries()) {
+      const remaining = plant.open_at == null ? Infinity : plant.open_at - now;
+      let stage = reduced ? (remaining <= 0 ? 3 : 0) : Math.floor(clamp(3 - remaining / 480, 0, 3));
+      const breeze = !reduced && valley.gusts.some((gust) => now < gust.until && distance(gust.at, plant.at) < .23);
+      if (breeze && stage === 3) stage = [3, 4, 3, 5][Math.floor(seconds * 8 + i) % 4];
+      const enter = reduced ? 1 : ease(clamp((now - plant.planted) / 620));
+      this.paint('flower', i, stage, plant.at, width * (plant.wild ? .055 : .069), alpha * enter, 13, 0, false, true);
+    }
+
+    for (const [i, leaf] of valley.leaves.entries()) {
+      const flying = now >= leaf.moves && now < leaf.lands;
+      const at = leafPoint(leaf, reduced ? leaf.lands : now);
+      const frame = flying && !reduced ? Math.floor((now - leaf.moves) / 118 + i) % 4 : i % 3 === 1 ? 2 : 0;
+      const turn = flying && !reduced ? .55 * Math.sin(seconds * 4 + i) + i * .43 : i * 1.37;
+      this.paint('leaf', i, frame, at, width * (leaf.nestled ? .020 : .032), alpha * .94, flying ? 17 : 8, turn);
+    }
+
+    for (const [i, twig] of CROWN.entries()) {
+      const bend = reduced ? 0 : Math.sin(seconds * 2.2 + i) * .11;
+      this.paint('sprig', i, 0, twig, width * .052, alpha * this.tree * .75, 5, bend + i * .7);
+    }
+
+    for (const [i, gust] of valley.gusts.entries()) {
+      const t = clamp((now - gust.starts) / (gust.until - gust.starts));
+      if (t === 1) continue;
+      const angle = Math.atan2(gust.at[1] - gust.to[1], (gust.to[0] - gust.at[0]) * 1.5);
+      const at = [mix(gust.at[0], gust.to[0], t) + (gust.at[0] === gust.to[0] ? .06 * t : 0),
+        mix(gust.at[1], gust.to[1], t) - Math.sin(t * Math.PI) * .042];
+      const strength = reduced ? (t < .75 ? .48 : 0) : Math.sin(t * Math.PI) * .83;
+      this.paint('wind', i, reduced ? 2 : Math.floor(t * 8) % 4, at, width * .206, alpha * strength, 16, angle);
+    }
+
+    for (const [i, rain] of valley.showers.entries()) {
+      const t = clamp((now - rain.starts) / (rain.until - rain.starts));
+      if (t === 1) continue;
+      const [x, y] = rain.at;
+      this.paint('rain', i, reduced ? 1 : Math.floor(seconds * 7) % 4, [x, y - .155],
+        width * .177, alpha * Math.min(.43, Math.sin(Math.PI * t) * 1.7), 20);
+      this.paint('droplets', i, reduced ? 1 : Math.floor(seconds * 12) % 4, [x, y - .061],
+        width * .084, alpha * Math.min(.83, Math.sin(Math.PI * t) * 1.8), 20);
+      if (inWater(rain.at, valley.rocks)) this.paint('water', 80 + i, reduced ? 2 : Math.floor(seconds * 5) % 4,
+        rain.at, width * .09, alpha * .50, 6);
+    }
+
+    for (const [i, ripple] of valley.ripples.entries()) {
+      const t = clamp((now - ripple.starts) / 1800);
+      this.paint('water', i, reduced ? 2 : Math.floor(clamp(t * 4, 0, 3)), ripple.at,
+        width * (.067 + t * .048), alpha * (1 - t) * .85, 6);
+    }
+
     if (!reduced) {
-      switch (mark.motif) {
-        case 'wind':
-          spread = .96 + .14 * lift;
-          break;
-        case 'water':
-          spread = 1.02 + .11 * lift;
-          height = .92 + .18 * animate;
-          break;
-        case 'flower': {
-          const blossom = ease(clamp((age - .2) * .9, 0, 1));
-          spread = .7 + .3 * blossom + .04 * animate;
-          break;
-        }
-        case 'leaf':
-          turn = animate * .29;
-          break;
-        case 'bird':
-          height = 1 + .18 * Math.sin(phase * 8);
-          break;
-        case 'moon':
-          py = y + this.size * .34 * (1 - inked);
-          turn = 0;
-          break;
-        case 'rain':
-          py = y + this.size * .19 * animate;
-          opacity = .78 + .17 * lift;
-          break;
-        case 'mountain':
-          py = y + this.size * .25 * (1 - inked);
-          turn = 0;
-          break;
-        case 'fish':
-          turn = animate * .28;
-          break;
-        case 'ink':
-          spread = 1 + .27 * animate;
-          break;
+      for (let i = 0; i < 4; i++) {
+        const y = .68 + i * .075;
+        const [x, w] = riverPoint(y);
+        const at = [x + Math.sin(seconds * .9 + i) * w * .31, y];
+        if (inWater(at, valley.rocks)) this.paint('water', 60 + i, Math.floor(seconds * 2.2 + i) % 4,
+          at, width * (.048 + i * .008), alpha * (.19 + Math.sin(seconds * 1.6 + i) * .13), 3);
       }
     }
-
-    this.place(mark.dot, x, y, 15 + 10 * inked, inked * (1 - opening));
-    this.place(mark.image, px, py, size * spread, inked * opening * opacity, turn, height);
   }
+  drawMark(mark, index, time, now, opening, reveal, reduced) {
+    const actor = this.actors.get(mark.id);
+    const ink = reduced ? 1 : ease(clamp((time - actor.entered) / 550));
+    const origin = mark.line_x ?? mark.x;
+    const [px, py] = this.screen([mark.x, mark.y]);
+    this.place(actor.dot, 'dot', 0, mix(origin * this.width, px, opening),
+      mix(this.height * LINE_Y, py, opening), 16 + 7 * ink, ink * (1 - opening));
+    if (!actor.sprite) return;
+    actor.sprite.visible = false;
+    if (mark.awakened == null || reveal <= .001 || !this.state.valley) return;
 
-  drawLeaves(now, opacity) {
-    const wind = this.state.wind;
-    const reduced = this.reduced.matches;
-    const age = wind ? Math.min(wind.interval_ms * WIND_LEAVES.length,
-      wind.elapsed_ms + Math.max(0, now - this.received)) : 0;
-    const [rootX, rootY] = this.screen(ROOT);
-    const size = clamp(this.size * .52, 29, 45);
-    let moving = null;
-    for (let i = 0; i < this.leaves.length; i++) {
-      const manual = i < HAND_LEAVES.length;
-      const offset = i - HAND_LEAVES.length;
-      const [x, y] = this.screen(manual ? HAND_LEAVES[i] : WIND_LEAVES[offset]);
-      const gathered = manual && this.state.gathered[i];
-      const stage = gathered ? (now - (this.gathers.get(i) ?? -10_000)) / 650
-        : !manual && wind ? (age - offset * wind.interval_ms) / wind.interval_ms : 0;
-      const progress = reduced ? Number(stage >= (manual ? 0 : 1)) : ease(clamp(stage, 0, 1));
-      const resting = progress >= 1;
-      const height = manual ? 42 : 73;
-      const scatter = (i - 2.5) * 7;
-      const airborne = Math.sin(progress * Math.PI);
-      const pulse = reduced || !manual || gathered ? 1 : 1 + .09 * Math.sin(now / 420 + i * 2);
-      const endX = rootX + scatter;
-      const endY = rootY + 5 + (i % 3) * 4;
-      const px = mix(x, endX, progress);
-      const py = mix(y, endY, progress) - airborne * height;
-      const readiness = manual || wind ? 1 : .44;
-      const leafSize = resting ? .58 : manual ? 1 : .68;
-      this.place(this.leaves[i], px, py, size * pulse * leafSize,
-        opacity * readiness, i * .8 + airborne * 2);
-      if (!manual && stage > 0 && stage < 1 && !reduced) {
-        moving = [px, py + 9, Math.atan2(y - endY, endX - x), airborne];
-      }
+    const age = Math.max(0, now - mark.awakened) / 1000;
+    const alpha = reveal * (reduced ? 1 : ease(clamp(age * 1.8)));
+    const width = this.cover.width;
+    const valley = this.state.valley;
+    if (WAKEABLE.includes(mark.motif)) {
+      actor.sprite.renderOrder = 7;
+      this.place(actor.sprite, 'ink', 3, px, py, width * .013, alpha * .58);
+      return;
     }
-    const sprout = wind ? (reduced ? 1 : ease(clamp(age / 1150, 0, 1))) : 0;
-    this.valley.material.uniforms.revival.value = sprout;
-    this.sprigs.forEach((sprite, i) => {
-      const { left, top, width, height } = this.cover;
-      const [u, v] = CROWN[i];
-      const sway = reduced ? 0 : Math.sin(now / 700 + i) * .10;
-      this.place(sprite, left + u * width, top + v * height, size * (.7 + .95 * sprout),
-        sprout * opacity * .91, sway + i * .75 - .8);
-    });
-    if (moving) {
-      const [x, y, angle, strength] = moving;
-      this.place(this.breeze, x, y, size * 4.3, opacity * .78 * strength, angle * .55);
-    } else {
-      this.breeze.visible = false;
+    if (mark.motif === 'fish') {
+      const phase = reduced ? index : age * .54 + index * 1.2;
+      const center = clamp(mark.y, .687, .885);
+      const depth = .091 + Math.sin(phase) * .067;
+      const y = clamp(center + Math.sin(phase) * .093, .60, .975);
+      const lane = Math.cos(phase * .82) * .57;
+      const at = fishPoint(y, lane, valley.rocks);
+      if (!at) return;
+      const next = fishPoint(clamp(y + Math.cos(phase) * .007, .60, .975), lane, valley.rocks) ?? at;
+      const [x, sy] = this.screen(at);
+      const facing = next[0] - at[0];
+      const angle = clamp(Math.atan2(at[1] - next[1], Math.max(.001, Math.abs(facing) * 1.5)), -.65, .65);
+      actor.sprite.renderOrder = 3;
+      this.place(actor.sprite, 'fish', reduced ? 1 : Math.floor(age * 12) % 6,
+        x, sy, width * (.038 + at[1] * .038), alpha * (.53 + depth), angle, facing < 0);
+      if (!reduced) this.paint('water', 200 + index, Math.floor(age * 3) % 4,
+        at, width * .048, alpha * .27, 6);
+      return;
+    }
+
+    if (mark.motif === 'bird') {
+      const firstBird = this.state.marks.find((other) => other.motif === 'bird');
+      const flight = firstBird === mark ? valley.flights.at(-1) : null;
+      const perch = terrain.perches[index % terrain.perches.length];
+      const at = reduced ? perch : birdRoute(mark, index, now, flight);
+      const next = reduced ? perch : birdRoute(mark, index, now + 50, flight);
+      const right = next[0] >= at[0];
+      const carrying = !reduced && flight && now >= flight.starts && now < flight.lands - 100;
+      const glide = carrying ? now > flight.starts + 650 && now < flight.lands - 720
+        : !flight && Math.sin(age * .46 + index) > .54;
+      const [x, y] = this.screen(at);
+      const frame = reduced || glide ? 2 : Math.floor(age * 14) % 6;
+      actor.sprite.renderOrder = 18;
+      this.place(actor.sprite, 'bird', frame, x, y, width * (.050 + at[1] * .040), alpha * .94,
+        clamp(Math.atan2(at[1] - next[1], Math.max(.006, Math.abs(next[0] - at[0]) * 1.5)), -.32, .32), !right);
+      if (carrying) this.paint('leaf', 100 + index, 0, [at[0] + (right ? .013 : -.013), at[1] + .009],
+        width * .010, alpha, 19, .7);
+      return;
+    }
+
+    const moon = mark.motif === 'moon';
+    const t = reduced ? 1 : clamp(age / (moon ? 1.9 : 1.45));
+    const name = moon ? 'moon' : 'ink';
+    const frame = moon ? (reduced ? 3 : Math.floor(age * .9) % 4) : Math.floor(t * 3);
+    actor.sprite.renderOrder = moon ? 4 : 7;
+    this.place(actor.sprite, name, frame, px, py, width * (moon ? .092 : .039),
+      alpha * (moon ? .87 : .63));
+    if (moon && !reduced) {
+      const y = .91;
+      const [x, half] = riverPoint(y);
+      const at = [clamp(mark.x, x - half * .55, x + half * .55), y];
+      if (inWater(at, valley.rocks)) this.paint('water', 350 + index, Math.floor(age * 2) % 4, at,
+        width * .096, reveal * (.34 + .12 * Math.sin(age * 2)), 5);
     }
   }
 

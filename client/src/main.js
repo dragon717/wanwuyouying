@@ -1,4 +1,5 @@
-import { EXAMPLE_WORDS, InkScene, LINE_Y } from './scene.js';
+import { InkScene } from './scene.js';
+import { LINE_Y, clamp, inWater, terrain } from './terrain.js';
 import './style.css';
 
 const element = (id) => document.getElementById(id);
@@ -6,39 +7,25 @@ const world = element('world');
 const stage = element('stage');
 const labels = element('mark-labels');
 const composer = element('composer');
-const form = element('inscription');
 const word = element('word');
 const formError = element('form-error');
-const submit = element('submit');
-const cancel = element('cancel');
-const write = element('write');
 const toggle = element('toggle');
-const care = element('care');
-const feedback = element('feedback');
-const leafButtons = [...document.querySelectorAll('[data-leaf]')];
+const wake = element('wake');
 const examples = [...document.querySelectorAll('[data-word]')];
-const nextLabel = element('toggle-label');
-let scene;
-let state;
-let busy = false;
-let anchor;
-let pendingWrite;
-let windTimer;
-let feedbackTimer;
-let pointer;
-
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const motifNames = {
-  wind: '风', water: '水', flower: '花', leaf: '叶', bird: '鸟',
+  wind: '风', water: '水', flower: '花', leaf: '叶', bird: '燕',
   moon: '月', rain: '雨', mountain: '山', fish: '鱼', ink: '墨韵',
 };
+let scene, state, anchor, pointer, pendingWrite, reading;
+let busy = false;
+let poll, feedbackTimer, noteTimer;
+let selectedMark;
 
-async function request(event) {
+async function request(event, signal) {
   const response = await fetch(event ? '/api/event' : '/api/state', {
-    ...(event && { method: 'POST', body: JSON.stringify(event) }),
-    headers: event ? { 'Content-Type': 'application/json' } : {},
+    ...(event && { method: 'POST', body: JSON.stringify(event), headers: { 'Content-Type': 'application/json' } }),
     cache: 'no-store',
-    signal: AbortSignal.timeout(7000),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000),
   });
   if (!response.ok) {
     const result = await response.json().catch(() => ({}));
@@ -49,101 +36,80 @@ async function request(event) {
 
 function setBusy(value) {
   busy = value;
-  const canInteract = Boolean(state && scene);
-  toggle.disabled = value || !canInteract;
-  write.disabled = value || !canInteract;
-  care.disabled = value;
-  cancel.disabled = value;
-  submit.disabled = value;
-  examples.forEach((button) => { button.disabled = value || !canInteract; });
-  // Keep in-flight leaf targets focusable. The event guard prevents duplicate requests.
-  leafButtons.forEach((button) => button.setAttribute('aria-disabled', String(value)));
-}
-
-function positionLeaves() {
-  leafButtons.forEach((button, index) => {
-    const [x, y] = scene.leafPosition(index);
-    button.style.left = `${x}px`;
-    button.style.top = `${y}px`;
-  });
-}
-
-function update(next) {
-  const marksChanged = state?.dimension !== next.dimension || state?.marks.length !== next.marks.length;
-  const wasFocused = leafButtons.includes(document.activeElement);
-  const scroll = next.dimension === 'scroll';
-  state = next;
-  scene.setState(next);
-  if (marksChanged) updateInscriptions(next);
-  world.dataset.view = next.dimension;
-  element('dimension').textContent = scroll ? '二维 · 一卷' : '一维 · 一线';
-  ['intro', 'examples', 'gesture'].forEach((id) => { element(id).hidden = scroll; });
-  ['chapter', 'leaf-controls'].forEach((id) => { element(id).hidden = !scroll; });
-  nextLabel.textContent = scroll ? '归弦' : '展卷';
-  toggle.lastElementChild.textContent = scroll ? '←' : '→';
-  positionLeaves();
-  leafButtons.forEach((button, index) => { button.hidden = next.gathered[index]; });
-  const gathered = next.gathered.filter(Boolean).length;
-  care.hidden = gathered !== leafButtons.length || Boolean(next.wind);
-  const focusNext = wasFocused && !leafButtons.includes(document.activeElement);
-
-  const count = element('chapter-progress');
-  const note = element('chapter-note');
-  if (!next.wind) {
-    note.textContent = gathered === 3 ? '叶已归根，看看古树会怎样回应。' : '拾起三片银杏叶，送到古树根旁。';
-    count.textContent = `拾叶 ${gathered} / 3`;
-  } else if (next.wind.returned < 3) {
-    note.textContent = '枝梢轻动，风正把远处的叶送回来。';
-    count.textContent = `风拢叶 ${next.wind.returned} / 3`;
-  } else {
-    note.textContent = '风送回了最后一片叶。';
-    count.textContent = '三片远叶已归根';
-  }
-
-  clearTimeout(windTimer);
-  if (next.wind?.next_in_ms != null) {
-    windTimer = setTimeout(() => refreshWind(), next.wind.next_in_ms + 45);
-  }
-  return focusNext;
-}
-
-function updateInscriptions(next) {
-  const list = element('inscriptions');
-  element('inscriptions-panel').hidden = !next.marks.length;
-  list.replaceChildren(...next.marks.map((mark) => {
-    const item = document.createElement('li');
-    const shape = next.dimension === 'line' ? '墨点' : motifNames[mark.motif];
-    item.textContent = `${mark.text} · ${shape}`;
-    return item;
-  }));
-}
-
-async function refreshWind() {
-  if (busy) {
-    windTimer = setTimeout(refreshWind, 120);
-    return;
-  }
-  setBusy(true);
-  try {
-    const next = await request();
-    const returned = state.wind?.returned ?? 0;
-    update(next);
-    if (next.wind?.returned > returned) {
-      announce(next.wind.returned === 3 ? '三片远叶已归根。' : `风送回了 ${next.wind.returned} 片叶。`);
-    }
-  } catch {
-    windTimer = setTimeout(refreshWind, 1400);
-  } finally {
-    setBusy(false);
-  }
+  for (const button of [toggle, element('write'), ...examples]) button.disabled = busy || !state;
+  element('cancel').disabled = busy;
+  element('submit').disabled = busy;
+  wake.disabled = busy;
 }
 
 function announce(message) {
   element('announcement').textContent = message;
 }
 
+function note(message) {
+  clearTimeout(noteTimer);
+  element('chapter-note').textContent = message;
+  announce(message);
+  noteTimer = setTimeout(() => { element('chapter-note').textContent = '轻点落字，拖动拂风。'; }, 6800);
+}
+
+function update(next) {
+  const previous = state;
+  state = next;
+  scene.setState(next);
+  const scroll = next.dimension === 'scroll';
+  if (previous?.dimension !== next.dimension) {
+    world.dataset.view = next.dimension;
+    element('dimension').textContent = scroll ? '二维 · 山谷' : '一维 · 墨线';
+    for (const id of ['intro', 'examples', 'gesture']) element(id).hidden = scroll;
+    element('chapter').hidden = !scroll;
+    element('toggle-label').textContent = scroll ? '归弦' : '展卷';
+  }
+  if (previous?.dimension !== next.dimension || previous?.marks.length !== next.marks.length) {
+    element('inscriptions-panel').hidden = next.marks.length === 0;
+    element('inscriptions').replaceChildren(...next.marks.map((mark) => {
+      const item = document.createElement('li');
+      item.textContent = mark.text + ' · ' + (scroll ? motifNames[mark.motif] : '墨点');
+      return item;
+    }));
+  }
+  if (scroll && previous?.valley && next.valley) {
+    if (!previous.valley.breeze_since && next.valley.breeze_since) note('枝梢舒展开了。风也开始替树拢叶。');
+    else if (next.valley.flights.some((flight) => !previous.valley.flights.some((old) => old.starts === flight.starts))) {
+      note('燕子衔起了花籽。');
+    } else if (next.valley.plants.length > previous.valley.plants.length && previous.valley.flights.length) {
+      note('花籽落在了溪岸。');
+    }
+  }
+  schedule();
+}
+
+function schedule(delay) {
+  clearTimeout(poll);
+  if (state?.valley?.next_change == null) return;
+  poll = setTimeout(refresh, delay ?? Math.max(85, state.valley.next_change - scene.now() + 35));
+}
+
+async function refresh() {
+  if (busy) {
+    schedule(100);
+    return;
+  }
+  const read = new AbortController();
+  reading = read;
+  try {
+    const next = await request(null, read.signal);
+    if (!read.signal.aborted) update(next);
+  } catch {
+    if (!read.signal.aborted) schedule(1000);
+  } finally {
+    if (reading === read) reading = null;
+  }
+}
+
 function showFeedback(message) {
   clearTimeout(feedbackTimer);
+  const feedback = element('feedback');
   feedback.textContent = message;
   feedback.hidden = false;
   feedbackTimer = setTimeout(() => { feedback.hidden = true; }, 3200);
@@ -151,27 +117,31 @@ function showFeedback(message) {
 
 async function dispatch(event, onSuccess, onError = (error) => showFeedback(error.message)) {
   if (busy) return;
+  reading?.abort();
   setBusy(true);
   try {
-    const focusNext = update(await request(event));
+    update(await request(event));
     setBusy(false);
-    if (focusNext) {
-      const target = leafButtons.find((button) => !button.hidden) ?? (care.hidden ? write : care);
-      target.focus({ preventScroll: true });
-    }
     onSuccess?.();
   } catch (error) {
     setBusy(false);
     onError(error);
+    schedule();
   }
 }
 
 function openComposer(x, y, text = '') {
   if (!state || busy || composer.open) return;
-  anchor = { x, y };
+  const [u, v] = scene.normalized(x, y);
+  anchor = { x: x / scene.width, y: y / scene.height, u, v };
   pendingWrite = null;
+  selectedMark = state.dimension === 'scroll' ? scene.wakeAt(x, y) : null;
+  wake.hidden = !selectedMark;
+  if (selectedMark) wake.textContent = '唤' + motifNames[selectedMark.motif];
   word.value = text;
   formError.hidden = true;
+  const place = inWater([u, v], state.valley?.rocks) ? '溪面' : v < .48 ? '山间' : '岸边';
+  element('ground-note').textContent = state.dimension === 'line' ? '这一笔会先留在线上。' : place;
   composer.showModal();
   positionComposer();
   word.focus({ preventScroll: true });
@@ -196,21 +166,21 @@ function positionComposer() {
 }
 
 function showWritten(mark) {
+  const line = state.dimension === 'line';
+  const [x, y] = line ? [(mark.line_x ?? mark.x) * scene.width, LINE_Y * scene.height]
+    : scene.screen([mark.x, mark.y]);
   const label = document.createElement('span');
   label.className = 'mark-label';
   label.textContent = mark.text;
-  label.style.left = `${clamp(mark.x * 100, 6, 94)}%`;
-  label.style.top = `${(state.dimension === 'line' ? LINE_Y : mark.y) * 100}%`;
+  label.style.left = clamp(x, 25, scene.width - 25) + 'px';
+  label.style.top = clamp(y, 45, scene.height - 5) + 'px';
   labels.append(label);
-  setTimeout(() => { label.style.opacity = '0'; }, mark.motif === 'ink' ? 1700 : 500);
-  setTimeout(() => label.remove(), 2400);
-  let response = '已化为画中意象';
-  if (state.dimension === 'line') response = '已凝成墨点';
-  else if (mark.motif === 'ink') response = '已化为墨韵';
-  announce(`「${mark.text}」${response}`);
+  setTimeout(() => { label.style.opacity = '0'; }, 620);
+  setTimeout(() => label.remove(), 1350);
+  announce('「' + mark.text + '」' + (line ? '凝成了墨点' : '入了画卷'));
 }
 
-form.addEventListener('submit', (event) => {
+element('inscription').addEventListener('submit', (event) => {
   event.preventDefault();
   if (busy) return;
   const text = word.value.trim();
@@ -221,7 +191,8 @@ form.addEventListener('submit', (event) => {
   }
   formError.hidden = true;
   if (pendingWrite?.text !== text) {
-    pendingWrite = { type: 'write', id: crypto.randomUUID(), text, ...anchor };
+    pendingWrite = { type: 'write', id: crypto.randomUUID(), text, x: anchor.u, y: anchor.v };
+    if (state.dimension === 'line') pendingWrite.line_x = clamp(anchor.x);
   }
   const eventToSend = pendingWrite;
   dispatch(eventToSend, () => {
@@ -235,52 +206,80 @@ form.addEventListener('submit', (event) => {
   });
 });
 
-cancel.addEventListener('click', () => composer.close());
+element('cancel').addEventListener('click', () => composer.close());
 composer.addEventListener('cancel', (event) => { if (busy) event.preventDefault(); });
 window.visualViewport?.addEventListener('resize', positionComposer);
-write.addEventListener('click', () => openComposer(.5, state.dimension === 'line' ? LINE_Y : .48));
+element('write').addEventListener('click', () => {
+  openComposer(scene.width * .51, scene.height * (state.dimension === 'line' ? LINE_Y : .70));
+});
 examples.forEach((button, index) => {
-  button.addEventListener('click', () => openComposer(.32 + index * .12, LINE_Y, EXAMPLE_WORDS[index]));
+  button.addEventListener('click', () => openComposer(scene.width * (.32 + index * .12), scene.height * LINE_Y, button.dataset.word));
 });
 toggle.addEventListener('click', () => {
   const unrolling = state.dimension === 'line';
-  dispatch({ type: unrolling ? 'unroll' : 'roll_up' }, () => {
-    announce(unrolling ? '画卷已展开。' : '画卷已收成一线。');
+  dispatch({ type: unrolling ? 'unroll' : 'roll_up' }, () => announce(unrolling ? '画卷已展开。' : '画卷收成了一线。'));
+});
+
+function view(u) {
+  scene.pan(scene.width * .5 - scene.screen([u, .5])[0]);
+}
+
+wake.addEventListener('click', () => {
+  if (!selectedMark) return;
+  const id = selectedMark.id;
+  dispatch({ type: 'wake', id }, () => composer.close(), (error) => {
+    formError.textContent = error.message;
+    formError.hidden = false;
   });
 });
-care.addEventListener('click', () => {
-  dispatch({ type: 'care' }, () => {
-    showFeedback('古树发了新芽，起风了。');
-    write.focus({ preventScroll: true });
-  });
-});
-leafButtons.forEach((button, leaf) => {
-  button.addEventListener('click', () => dispatch({ type: 'gather', leaf }, () => {
-    const count = state.gathered.filter(Boolean).length;
-    announce(`已拾起 ${count} 片银杏叶。`);
-  }));
-});
+
+element('view-stream').addEventListener('click', () => view(.38));
+element('view-tree').addEventListener('click', () => view(terrain.root[0]));
+
+function local(event) {
+  const rect = stage.getBoundingClientRect();
+  return [event.clientX - rect.left, event.clientY - rect.top];
+}
 
 stage.addEventListener('pointerdown', (event) => {
   if (!state || busy || event.button !== 0 || !event.isPrimary) return;
-  pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, played: false };
+  const [x, y] = local(event);
+  pointer = { id: event.pointerId, x, y, at: scene.normalized(x, y), played: false };
   stage.setPointerCapture(event.pointerId);
 });
 stage.addEventListener('pointermove', (event) => {
   if (pointer?.id !== event.pointerId || pointer.played || state.dimension !== 'line') return;
-  if (Math.abs(pointer.y - LINE_Y * scene.height) > 32) return;
-  if (Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) < 11) return;
+  const [x, y] = local(event);
+  if (Math.abs(pointer.y - LINE_Y * scene.height) > 32 || Math.hypot(x - pointer.x, y - pointer.y) < 11) return;
   pointer.played = true;
-  scene.pluck(clamp(event.clientX / scene.width, 0, 1));
+  scene.pluck(clamp(x / scene.width));
 });
 stage.addEventListener('pointerup', (event) => {
   if (pointer?.id !== event.pointerId) return;
-  const { x, y, played } = pointer;
+  const down = pointer;
   pointer = null;
-  if (played || Math.hypot(event.clientX - x, event.clientY - y) > 13) return;
-  openComposer(clamp(x / scene.width, 0, 1), clamp(y / scene.height, 0, 1));
+  const [x, y] = local(event);
+  if (down.played) return;
+  const scroll = state.dimension === 'scroll';
+  if (Math.hypot(x - down.x, y - down.y) > 13) {
+    if (scroll) {
+      const [u, v] = down.at;
+      dispatch({ type: 'stir', x: u, y: v, to: scene.normalized(x, y) });
+    }
+    return;
+  }
+  openComposer(down.x, down.y);
+  if (scroll && (inWater(down.at, state.valley?.rocks) || scene.leafAt(down.at))) {
+    const [u, v] = down.at;
+    dispatch({ type: 'touch', x: u, y: v }, null, () => {});
+  }
 });
 stage.addEventListener('pointercancel', () => { pointer = null; });
+stage.addEventListener('wheel', (event) => {
+  if (state?.dimension !== 'scroll' || scene.cover.min === 0 || event.ctrlKey) return;
+  event.preventDefault();
+  scene.pan(-(event.deltaX || event.deltaY));
+}, { passive: false });
 
 async function start() {
   setBusy(true);
@@ -288,7 +287,11 @@ async function start() {
   try {
     const next = await request();
     scene ??= await InkScene.mount(stage);
-    scene.onResize = positionLeaves;
+    const resize = () => {
+      element('view-controls').hidden = scene.cover.min > -24;
+    };
+    scene.onResize = resize;
+    resize();
     update(next);
   } catch {
     showFeedback('画卷暂时打不开，请重新连接。');

@@ -1,5 +1,6 @@
 import { InkScene } from './scene.js';
 import { LINE_Y, clamp, inWater, terrain } from './terrain.js';
+import './lettering-fonts.css';
 import './style.css';
 
 const element = (id) => document.getElementById(id);
@@ -141,7 +142,7 @@ function openComposer(x, y, text = '') {
   word.value = text;
   formError.hidden = true;
   const place = inWater([u, v], state.valley?.rocks) ? '溪面' : v < .48 ? '山间' : '岸边';
-  element('ground-note').textContent = state.dimension === 'line' ? '这一笔会先留在线上。' : place;
+  element('ground-note').textContent = state.dimension === 'line' ? '这一笔先以像素字留在线上。' : place;
   composer.showModal();
   positionComposer();
   word.focus({ preventScroll: true });
@@ -165,21 +166,6 @@ function positionComposer() {
   composer.style.top = `${clamp(targetTop, top + 12, top + height - bounds.height - 12)}px`;
 }
 
-function showWritten(mark) {
-  const line = state.dimension === 'line';
-  const [x, y] = line ? [(mark.line_x ?? mark.x) * scene.width, LINE_Y * scene.height]
-    : scene.screen([mark.x, mark.y]);
-  const label = document.createElement('span');
-  label.className = 'mark-label';
-  label.textContent = mark.text;
-  label.style.left = clamp(x, 25, scene.width - 25) + 'px';
-  label.style.top = clamp(y, 45, scene.height - 5) + 'px';
-  labels.append(label);
-  setTimeout(() => { label.style.opacity = '0'; }, 620);
-  setTimeout(() => label.remove(), 1350);
-  announce('「' + mark.text + '」' + (line ? '凝成了墨点' : '入了画卷'));
-}
-
 element('inscription').addEventListener('submit', (event) => {
   event.preventDefault();
   if (busy) return;
@@ -198,7 +184,7 @@ element('inscription').addEventListener('submit', (event) => {
   dispatch(eventToSend, () => {
     composer.close();
     const mark = state.marks.find(({ id }) => id === eventToSend.id);
-    if (mark) showWritten(mark);
+    if (mark) announce(`「${mark.text}」${state.dimension === 'line' ? '已落在墨线上' : '已题在画卷里'}`);
   }, (error) => {
     formError.textContent = error.message;
     formError.hidden = false;
@@ -286,7 +272,7 @@ async function start() {
   element('reload').hidden = true;
   try {
     const next = await request();
-    scene ??= await InkScene.mount(stage);
+    scene ??= await InkScene.mount(stage, labels);
     const resize = () => {
       element('view-controls').hidden = scene.cover.min > -24;
     };

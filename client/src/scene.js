@@ -60,12 +60,13 @@ async function loadArt() {
 }
 
 export class InkScene {
-  static async mount(host) {
-    return new InkScene(host, await loadArt());
+  static async mount(host, labels) {
+    return new InkScene(host, labels, await loadArt());
   }
 
-  constructor(host, art) {
+  constructor(host, labels, art) {
     this.host = host;
+    this.labels = labels;
     this.art = art;
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
     this.scene = new Scene();
@@ -167,6 +168,7 @@ export class InkScene {
     this.valley.position.set(this.left + width / 2, this.height - top - height / 2, 0);
     this.valley.scale.set(width, height, 1);
     this.valley.material.uniforms.lineOrigin.value = 1 - (this.height * LINE_Y - top) / height;
+    this.labelsNeedLayout = true;
     this.onResize?.();
   }
 
@@ -210,7 +212,15 @@ export class InkScene {
     this.state = state;
     for (const mark of state.marks) {
       if (this.actors.has(mark.id)) continue;
+      const label = document.createElement('span');
+      label.className = 'mark-label';
+      label.dataset.motif = mark.motif;
+      if (mark.text.length > 8) label.classList.add('mark-label--long');
+      label.textContent = mark.text;
+      this.labels.append(label);
+      this.labelsNeedLayout = true;
       this.actors.set(mark.id, {
+        label,
         dot: this.sprite('dot', 21),
         sprite: ['bird', 'fish', 'moon', 'ink', ...WAKEABLE].includes(mark.motif)
           ? this.sprite(WAKEABLE.includes(mark.motif) ? 'ink' : mark.motif, 7) : null,
@@ -218,6 +228,35 @@ export class InkScene {
       });
     }
     this.draw(time);
+  }
+
+  markPosition(mark, opening, point = this.screen([mark.x, mark.y])) {
+    return [
+      mix((mark.line_x ?? mark.x) * this.width, point[0], opening),
+      mix(this.height * LINE_Y, point[1], opening),
+    ];
+  }
+
+  layoutLabels(opening) {
+    const view = opening < .5 ? 'line' : 'scroll';
+    if (this.labels.dataset.view !== view) this.labels.dataset.view = view;
+    const inset = 12;
+    const edge = Math.min(this.width * .22, 132);
+    for (const mark of this.state.marks) {
+      const { label } = this.actors.get(mark.id);
+      const [x, y] = this.markPosition(mark, opening);
+      label.hidden = x < 0 || x > this.width || y < 0 || y > this.height;
+      if (label.hidden) continue;
+      const left = clamp(x, inset, this.width - inset);
+      const offset = .5 * (clamp((left - inset) / edge) + 1 - clamp((this.width - inset - left) / edge));
+      const below = y < Math.min(190, this.height * .32)
+        || view === 'scroll' && y < this.height * .62 && mark.text.length > 8;
+      label.style.left = `${Math.round(left)}px`;
+      label.style.top = `${Math.round(below ? y + 12 : y - 13)}px`;
+      label.style.translate = `${-100 * offset}% ${below ? '0' : '-100%'}`;
+    }
+    this.labelOpening = opening;
+    this.labelsNeedLayout = false;
   }
 
   place(sprite, name, frame, x, y, width, opacity, angle = 0, flip = false, stretch = 1) {
@@ -283,6 +322,7 @@ export class InkScene {
     const reveal = clamp((opening - .28) / .72);
     if (valley && reveal > .001) this.drawValley(valley, clock, reveal, reduced);
     for (const [i, mark] of (this.state?.marks ?? []).entries()) this.drawMark(mark, i, time, clock, opening, reveal, reduced);
+    if (this.state && (this.labelsNeedLayout || this.labelOpening !== opening)) this.layoutLabels(opening);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -371,10 +411,10 @@ export class InkScene {
   drawMark(mark, index, time, now, opening, reveal, reduced) {
     const actor = this.actors.get(mark.id);
     const ink = reduced ? 1 : ease(clamp((time - actor.entered) / 550));
-    const origin = mark.line_x ?? mark.x;
-    const [px, py] = this.screen([mark.x, mark.y]);
-    this.place(actor.dot, 'dot', 0, mix(origin * this.width, px, opening),
-      mix(this.height * LINE_Y, py, opening), 16 + 7 * ink, ink * (1 - opening));
+    const point = this.screen([mark.x, mark.y]);
+    const [px, py] = point;
+    const [x, y] = this.markPosition(mark, opening, point);
+    this.place(actor.dot, 'dot', 0, x, y, 16 + 7 * ink, ink * (1 - opening));
     if (!actor.sprite) return;
     actor.sprite.visible = false;
     if (mark.awakened == null || reveal <= .001 || !this.state.valley) return;

@@ -233,15 +233,43 @@ button:disabled:not(#submit) { opacity: .66; }
 
 .mark-label {
   position: absolute;
-  max-width: min(42vw, 220px);
-  translate: -50% -100%;
-  color: #213a35;
-  font-size: 15px;
-  font-weight: 650;
+  width: max-content;
+  max-width: min(46vw, 16em);
+  color: var(--letter-ink, #283b32);
+  font-family: var(--letter-face, "Wanwu Moon Lettering"), "Wanwu Moon Lettering", "Kaiti SC", KaiTi, serif;
+  font-size: clamp(26px, 2.55vw, 39px);
+  line-height: 1.18;
+  font-weight: 400;
   text-align: center;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
-  text-shadow: 0 0 5px #fff0cd, 0 1px 4px #fff0cd, 0 -1px 3px #fff0cd;
-  transition: opacity .45s ease;
+  text-shadow: 0 0 2px #fff4dc, 0 0 6px #f7e9cd, 0 1px 1px #f7e9cd;
+  animation: lettering-appear .4s ease-out both;
+}
+
+.mark-label--long { font-size: clamp(20px, 1.9vw, 29px); }
+.mark-label[data-motif="wind"] { --letter-face: "Zhi Mang Xing"; --letter-ink: #315447; }
+.mark-label[data-motif="water"] { --letter-face: "Long Cang"; --letter-ink: #1b4c48; }
+.mark-label[data-motif="flower"] { --letter-face: "Slide Chunfeng"; --letter-ink: #773b43; }
+.mark-label[data-motif="leaf"] { --letter-face: "Slide Qiuhong"; --letter-ink: #5e4826; }
+.mark-label[data-motif="bird"] { --letter-face: "Liu Jian Mao Cao"; --letter-ink: #253b46; }
+.mark-label[data-motif="moon"] { --letter-face: "Wanwu Moon Lettering"; --letter-ink: #343e58; }
+.mark-label[data-motif="rain"] { --letter-face: "BaoCanMou HuiTing"; --letter-ink: #394b55; }
+.mark-label[data-motif="mountain"] { --letter-face: "Ma Shan Zheng"; --letter-ink: #263b32; }
+.mark-label[data-motif="fish"] { --letter-face: "Slide Xiaxing"; --letter-ink: #673f33; }
+
+#mark-labels[data-view="line"] .mark-label {
+  color: #203b35;
+  font-family: "Fusion Pixel SC", "Wanwu Moon Lettering", monospace;
+  font-size: 24px;
+  max-width: min(48vw, 15em);
+  line-height: 1.15;
+  text-shadow: none;
+}
+
+@keyframes lettering-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 #composer {

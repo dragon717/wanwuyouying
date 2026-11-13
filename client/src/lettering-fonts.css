@@ -1,0 +1,71 @@
+/* Local lettering fonts. See client/public/fonts/README.md for the upstream sources. */
+@font-face { font-family: "Fusion Pixel SC"; src: url("/fonts/pixel.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Zhi Mang Xing"; src: url("/fonts/wind.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Long Cang"; src: url("/fonts/water.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-01.woff2") format("woff2"); font-display: swap; unicode-range: U+20-5149; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-02.woff2") format("woff2"); font-display: swap; unicode-range: U+514B-54E9; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-03.woff2") format("woff2"); font-display: swap; unicode-range: U+54EA-5A07; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-04.woff2") format("woff2"); font-display: swap; unicode-range: U+5A08-5F71; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-05.woff2") format("woff2"); font-display: swap; unicode-range: U+5F73-63B8; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-06.woff2") format("woff2"); font-display: swap; unicode-range: U+63BA-68B0; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-07.woff2") format("woff2"); font-display: swap; unicode-range: U+68B3-6E24; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-08.woff2") format("woff2"); font-display: swap; unicode-range: U+6E25-74A9; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-09.woff2") format("woff2"); font-display: swap; unicode-range: U+74BA-79E6; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-10.woff2") format("woff2"); font-display: swap; unicode-range: U+79E7-7FFB; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-11.woff2") format("woff2"); font-display: swap; unicode-range: U+7FFC-83EA; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-12.woff2") format("woff2"); font-display: swap; unicode-range: U+83F0-8BA7; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-13.woff2") format("woff2"); font-display: swap; unicode-range: U+8BA8-900D; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-14.woff2") format("woff2"); font-display: swap; unicode-range: U+900F-9612; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-15.woff2") format("woff2"); font-display: swap; unicode-range: U+9614-9E36; }
+@font-face { font-family: "Slide Chunfeng"; src: url("/fonts/flower-16.woff2") format("woff2"); font-display: swap; unicode-range: U+9E37-FF64; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-01.woff2") format("woff2"); font-display: swap; unicode-range: U+20-514B; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-02.woff2") format("woff2"); font-display: swap; unicode-range: U+514D-54EA; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-03.woff2") format("woff2"); font-display: swap; unicode-range: U+54ED-5A08; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-04.woff2") format("woff2"); font-display: swap; unicode-range: U+5A09-5F73; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-05.woff2") format("woff2"); font-display: swap; unicode-range: U+5F77-63BA; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-06.woff2") format("woff2"); font-display: swap; unicode-range: U+63BC-68B3; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-07.woff2") format("woff2"); font-display: swap; unicode-range: U+68B5-6E25; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-08.woff2") format("woff2"); font-display: swap; unicode-range: U+6E29-74BA; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-09.woff2") format("woff2"); font-display: swap; unicode-range: U+74D2-79E7; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-10.woff2") format("woff2"); font-display: swap; unicode-range: U+79E9-7FFC; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-11.woff2") format("woff2"); font-display: swap; unicode-range: U+8000-83F0; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-12.woff2") format("woff2"); font-display: swap; unicode-range: U+83F1-8BA8; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-13.woff2") format("woff2"); font-display: swap; unicode-range: U+8BA9-900F; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-14.woff2") format("woff2"); font-display: swap; unicode-range: U+9010-9614; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-15.woff2") format("woff2"); font-display: swap; unicode-range: U+9615-9E37; }
+@font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-16.woff2") format("woff2"); font-display: swap; unicode-range: U+9E38-FF64; }
+@font-face { font-family: "Liu Jian Mao Cao"; src: url("/fonts/bird.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Wanwu Moon Lettering"; src: url("/fonts/moon.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-01.woff2") format("woff2"); font-display: swap; unicode-range: U+20-4FCF; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-02.woff2") format("woff2"); font-display: swap; unicode-range: U+4FD0-5439; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-03.woff2") format("woff2"); font-display: swap; unicode-range: U+543B-5916; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-04.woff2") format("woff2"); font-display: swap; unicode-range: U+5919-5E76; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-05.woff2") format("woff2"); font-display: swap; unicode-range: U+5E78-62E5; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-06.woff2") format("woff2"); font-display: swap; unicode-range: U+62E6-67B7; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-07.woff2") format("woff2"); font-display: swap; unicode-range: U+67B8-6D45; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-08.woff2") format("woff2"); font-display: swap; unicode-range: U+6D46-7334; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-09.woff2") format("woff2"); font-display: swap; unicode-range: U+7337-788C; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-10.woff2") format("woff2"); font-display: swap; unicode-range: U+788D-7F11; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-11.woff2") format("woff2"); font-display: swap; unicode-range: U+7F12-8315; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-12.woff2") format("woff2"); font-display: swap; unicode-range: U+8317-88AD; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-13.woff2") format("woff2"); font-display: swap; unicode-range: U+88B1-8F70; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-14.woff2") format("woff2"); font-display: swap; unicode-range: U+8F71-9531; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-15.woff2") format("woff2"); font-display: swap; unicode-range: U+9532-9B43; }
+@font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-16.woff2") format("woff2"); font-display: swap; unicode-range: U+9B44-FFE5; }
+@font-face { font-family: "Ma Shan Zheng"; src: url("/fonts/mountain.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-01.woff2") format("woff2"); font-display: swap; unicode-range: U+20-5149; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-02.woff2") format("woff2"); font-display: swap; unicode-range: U+514B-54E9; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-03.woff2") format("woff2"); font-display: swap; unicode-range: U+54EA-5A07; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-04.woff2") format("woff2"); font-display: swap; unicode-range: U+5A08-5F71; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-05.woff2") format("woff2"); font-display: swap; unicode-range: U+5F73-63B8; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-06.woff2") format("woff2"); font-display: swap; unicode-range: U+63BA-68B0; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-07.woff2") format("woff2"); font-display: swap; unicode-range: U+68B3-6E24; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-08.woff2") format("woff2"); font-display: swap; unicode-range: U+6E25-74A9; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-09.woff2") format("woff2"); font-display: swap; unicode-range: U+74BA-79E6; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-10.woff2") format("woff2"); font-display: swap; unicode-range: U+79E7-7FFB; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-11.woff2") format("woff2"); font-display: swap; unicode-range: U+7FFC-83EA; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-12.woff2") format("woff2"); font-display: swap; unicode-range: U+83F0-8BA7; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-13.woff2") format("woff2"); font-display: swap; unicode-range: U+8BA8-900D; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-14.woff2") format("woff2"); font-display: swap; unicode-range: U+900F-9612; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-15.woff2") format("woff2"); font-display: swap; unicode-range: U+9614-9E36; }
+@font-face { font-family: "Slide Xiaxing"; src: url("/fonts/fish-16.woff2") format("woff2"); font-display: swap; unicode-range: U+9E37-FF64; }

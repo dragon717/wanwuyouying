@@ -14,7 +14,7 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; cursor: var(--brush-cursor), auto; }
-button, input { font: inherit; }
+button, input, textarea { font: inherit; }
 p, h1, h2 { margin: 0; }
 [hidden] { display: none !important; }
 
@@ -102,7 +102,7 @@ button {
 }
 button:not(:disabled):hover { filter: brightness(1.09); transform: translateY(-2px); }
 button:not(:disabled):active { transform: translateY(1px); }
-button:focus-visible, input:focus-visible {
+button:focus-visible, input:focus-visible, textarea:focus-visible {
   outline: 2px solid #a84b36;
   outline-offset: 3px;
 }
@@ -280,6 +280,7 @@ button:disabled:not(#submit) { opacity: .66; }
   position: absolute;
   z-index: 2;
   margin: 0;
+  transition-property: none;
   animation: card-enter .22s var(--ease) both;
 }
 
@@ -287,18 +288,21 @@ button:disabled:not(#submit) { opacity: .66; }
   display: block;
   cursor: text;
   width: 100%;
-  height: 1.5em;
   min-height: 44px;
   margin: 0;
-  padding: 0 .2em;
+  padding: .18em .24em;
   border: 0;
+  appearance: none;
+  resize: none;
+  transition-property: none;
+  overflow-wrap: anywhere;
   background: url('/art/line.webp') center bottom / 100% 6px no-repeat;
   caret-color: #9e4f3c;
 }
 #word:focus-visible { outline: 0; background-size: 100% 9px; }
 #word::placeholder { color: #354d41; opacity: .75; }
 #form-error { margin-top: 4px; color: #882e23; font-size: 14px; text-shadow: 0 0 3px #fff9e7, 0 0 5px #f7e9cd; }
-.composer-actions { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 7px; }
+.composer-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 7px; }
 .composer-actions button {
   min-width: 44px;
   min-height: 44px;
@@ -310,7 +314,11 @@ button:disabled:not(#submit) { opacity: .66; }
   text-shadow: 0 0 2px #fff9e7, 0 0 5px #f7e9cd;
 }
 .composer-actions #submit {
+  min-width: 58px;
+  min-height: 54px;
   background: url('/art/seal.webp') center / contain no-repeat;
+  font: 400 19px/1 "Ma Shan Zheng", "Kaiti SC", KaiTi, serif;
+  white-space: nowrap;
   color: #fff6e4;
   text-shadow: none;
 }

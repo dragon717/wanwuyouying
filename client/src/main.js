@@ -12,6 +12,7 @@ const targets = element('mark-targets');
 const lineWord = element('line-word');
 const composer = element('composer');
 const word = element('word');
+const wordMeasure = document.createElement('canvas').getContext('2d');
 const formError = element('form-error');
 const submit = element('submit');
 const cancel = element('cancel');
@@ -204,6 +205,12 @@ function closeComposer(restoreFocus = false) {
 }
 
 function updateLettering() {
+  if (word.value.includes('\n')) {
+    const start = word.value.slice(0, word.selectionStart).replaceAll('\n', '').length;
+    const end = word.value.slice(0, word.selectionEnd).replaceAll('\n', '').length;
+    word.value = word.value.replaceAll('\n', '');
+    word.setSelectionRange(start, end);
+  }
   const text = word.value.trim();
   const original = text === selectedMark?.text;
   const motif = original ? selectedMark.motif : motifFor(text);
@@ -229,15 +236,37 @@ function positionComposer() {
     : scene.screen(anchor.point);
   const viewport = window.visualViewport;
   const left = (viewport?.offsetLeft ?? 0) + 12;
-  const right = left + (viewport?.width ?? scene.width) - 24;
+  const widthAvailable = Math.max(1, (viewport?.width ?? scene.width) - 24);
   const top = (viewport?.offsetTop ?? 0) + 12;
   const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? scene.height) - 12;
-  const cells = Array.from(word.value).reduce((len, char) => len + (char.codePointAt(0) > 0xff ? 1 : .58), 0);
-  const size = parseFloat(getComputedStyle(word).fontSize);
-  const width = Math.min(right - left, clamp((cells + .7) * size, line ? 150 : 170, line ? 360 : 520));
+  word.style.removeProperty('font-size');
+  const style = getComputedStyle(word);
+  const naturalSize = parseFloat(style.fontSize);
+  wordMeasure.font = `${style.fontWeight} ${naturalSize}px ${style.fontFamily}`;
+  const glyphs = wordMeasure.measureText(word.value || word.placeholder);
+  const paddingX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  const textWidth = Math.max(glyphs.width, glyphs.actualBoundingBoxLeft + glyphs.actualBoundingBoxRight);
+  const needed = textWidth + paddingX + 4;
+  const width = Math.min(widthAvailable, clamp(Math.ceil(needed), line ? 150 : 170, line ? 360 : 520));
   composer.style.width = `${width}px`;
-  composer.style.left = `${clamp(x - width / 2, left, right - width)}px`;
-  composer.style.top = `${clamp(y - word.offsetHeight / 2, top, bottom - composer.offsetHeight)}px`;
+  composer.style.left = `${clamp(x - width / 2, left, left + widthAvailable - width)}px`;
+  const paddingY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+  const lineHeight = parseFloat(style.lineHeight);
+  const controls = composer.offsetHeight - word.offsetHeight;
+  const availableHeight = Math.max(44, bottom - top - controls);
+  const rows = Math.max(1, Math.min(3, Math.floor((availableHeight - paddingY) / lineHeight)));
+  if (word.value && !line) {
+    word.style.fontSize = `${clamp(naturalSize * (width - paddingX - 4) * rows / Math.max(1, textWidth), 18, naturalSize)}px`;
+  }
+  const scrollTop = word.scrollTop;
+  word.style.height = '44px';
+  word.style.overflowY = 'hidden';
+  const visibleHeight = Math.min(word.scrollHeight + 1, availableHeight);
+  word.style.height = `${visibleHeight}px`;
+  word.style.overflowY = 'auto';
+  word.scrollTop = visibleHeight < word.scrollHeight && word.selectionEnd === word.value.length
+    ? word.scrollHeight : scrollTop;
+  composer.style.top = `${clamp(y - visibleHeight / 2, top, Math.max(top, bottom - visibleHeight - controls))}px`;
 }
 
 function positionTargets() {
@@ -284,9 +313,14 @@ word.addEventListener('compositionend', () => {
   updateLettering();
 });
 word.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && (composing || event.isComposing || event.keyCode === 229)) {
-    event.preventDefault();
-  }
+  if (event.key !== 'Enter' || composing || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  composer.requestSubmit();
+});
+word.addEventListener('beforeinput', (event) => {
+  if (event.inputType !== 'insertLineBreak' && event.inputType !== 'insertParagraph') return;
+  event.preventDefault();
+  if (!composing && !event.isComposing) composer.requestSubmit();
 });
 composer.addEventListener('submit', (event) => {
   event.preventDefault();
@@ -334,6 +368,7 @@ world.addEventListener('keydown', (event) => {
 });
 window.visualViewport?.addEventListener('resize', positionComposer);
 window.visualViewport?.addEventListener('scroll', positionComposer);
+document.fonts.addEventListener('loadingdone', positionComposer);
 write.addEventListener('click', () => {
   openComposer(scene.width * .51, scene.height * (state.dimension === 'line' ? LINE_Y : .70));
 });

@@ -28,10 +28,20 @@ p, h1, h2 { margin: 0; }
   background: #efe5cb url('/art/paper.webp') center / cover;
 }
 
-#stage, #mark-labels { position: absolute; inset: 0; }
+#stage, #mark-targets { position: absolute; inset: 0; }
 #stage { touch-action: none; cursor: var(--brush-cursor), crosshair; }
 #stage canvas { display: block; width: 100%; height: 100%; }
-#mark-labels { pointer-events: none; }
+#mark-targets { pointer-events: none; }
+.mark-target {
+  position: absolute;
+  inset: -22px auto auto -22px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  opacity: 0;
+}
+.mark-target:focus-visible { opacity: 1; }
 
 .masthead {
   position: absolute;
@@ -231,82 +241,96 @@ button:disabled:not(#submit) { opacity: .66; }
   translate: -50% 0;
 }
 
-.mark-label {
-  position: absolute;
-  width: max-content;
-  max-width: min(46vw, 16em);
+.lettering {
   color: var(--letter-ink, #283b32);
   font-family: var(--letter-face, "Wanwu Moon Lettering"), "Wanwu Moon Lettering", "Kaiti SC", KaiTi, serif;
-  font-size: clamp(26px, 2.55vw, 39px);
-  line-height: 1.18;
+  font-size: clamp(32px, 4.25vw, 62px);
+  line-height: 1.2;
   font-weight: 400;
   text-align: center;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  text-shadow: 0 0 2px #fff4dc, 0 0 6px #f7e9cd, 0 1px 1px #f7e9cd;
-  animation: lettering-appear .4s ease-out both;
+  text-shadow: 0 0 2px #fff9e7, 0 0 5px #f7e9cd, 0 1px 2px #f7e9cd;
 }
 
-.mark-label--long { font-size: clamp(20px, 1.9vw, 29px); }
-.mark-label[data-motif="wind"] { --letter-face: "Zhi Mang Xing"; --letter-ink: #315447; }
-.mark-label[data-motif="water"] { --letter-face: "Long Cang"; --letter-ink: #1b4c48; }
-.mark-label[data-motif="flower"] { --letter-face: "Slide Chunfeng"; --letter-ink: #773b43; }
-.mark-label[data-motif="leaf"] { --letter-face: "Slide Qiuhong"; --letter-ink: #5e4826; }
-.mark-label[data-motif="bird"] { --letter-face: "Liu Jian Mao Cao"; --letter-ink: #253b46; }
-.mark-label[data-motif="moon"] { --letter-face: "Wanwu Moon Lettering"; --letter-ink: #343e58; }
-.mark-label[data-motif="rain"] { --letter-face: "BaoCanMou HuiTing"; --letter-ink: #394b55; }
-.mark-label[data-motif="mountain"] { --letter-face: "Ma Shan Zheng"; --letter-ink: #263b32; }
-.mark-label[data-motif="fish"] { --letter-face: "Slide Xiaxing"; --letter-ink: #673f33; }
+#composer[data-motif="wind"] { --letter-face: "Zhi Mang Xing"; --letter-ink: #315447; }
+#composer[data-motif="water"] { --letter-face: "Long Cang"; --letter-ink: #1b4c48; }
+#composer[data-motif="flower"] { --letter-face: "Slide Chunfeng"; --letter-ink: #773b43; }
+#composer[data-motif="leaf"] { --letter-face: "Slide Qiuhong"; --letter-ink: #5e4826; }
+#composer[data-motif="bird"] { --letter-face: "Liu Jian Mao Cao"; --letter-ink: #253b46; }
+#composer[data-motif="moon"] { --letter-face: "Slide Youran"; --letter-ink: #343e58; }
+#composer[data-motif="rain"] { --letter-face: "BaoCanMou HuiTing"; --letter-ink: #394b55; }
+#composer[data-motif="mountain"] { --letter-face: "Ma Shan Zheng"; --letter-ink: #263b32; }
+#composer[data-motif="fish"] { --letter-face: "Slide Xiaxing"; --letter-ink: #673f33; }
 
-#mark-labels[data-view="line"] .mark-label {
+#world[data-view="line"] .lettering {
   color: #203b35;
   font-family: "Fusion Pixel SC", "Wanwu Moon Lettering", monospace;
   font-size: 24px;
-  max-width: min(48vw, 15em);
   line-height: 1.15;
   text-shadow: none;
 }
 
-@keyframes lettering-appear {
-  from { opacity: 0; }
-  to { opacity: 1; }
+#line-word {
+  position: absolute;
+  width: max-content;
+  max-width: min(78vw, 20em);
+  translate: 0 -100%;
+  pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  animation: landed-word 1.6s ease both;
+}
+
+@keyframes landed-word {
+  0% { opacity: 0; }
+  14%, 75% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
 #composer {
-  width: min(430px, calc(100% - 26px));
+  position: absolute;
+  z-index: 2;
   margin: 0;
-  padding: 31px 34px 29px;
-  max-height: calc(100% - 24px);
-  overflow: auto;
-}
-
-#composer[open] { animation: card-enter .25s var(--ease) both; }
-#composer::backdrop { background-color: rgb(30 44 33 / .21); }
-#composer-title {
-  display: block;
-  font-size: 28px;
-  letter-spacing: .08em;
-  font-weight: 650;
-  margin-bottom: 14px;
+  animation: card-enter .22s var(--ease) both;
 }
 
 #word {
+  display: block;
   cursor: text;
   width: 100%;
-  min-height: 48px;
-  padding: 8px 24px;
+  height: 1.5em;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 .2em;
   border: 0;
-  background: url('/art/paper-pill.webp') center / 100% 100% no-repeat;
-  color: #1f342b;
-  font-size: 17px;
+  background: url('/art/line.webp') center bottom / 100% 6px no-repeat;
+  caret-color: #9e4f3c;
 }
-#word::placeholder { color: #51604c; opacity: 1; }
-#ground-note { margin: 7px 7px 0; color: var(--quiet); font-size: 13px; }
-#form-error { margin-top: 9px; color: #882e23; font-size: 13px; }
-.composer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 17px; }
-.composer-actions button { min-width: 82px; padding-inline: 16px; }
+#word:focus-visible { outline: 0; background-size: 100% 9px; }
+#word::placeholder { color: #354d41; opacity: .75; }
+#form-error { margin-top: 4px; color: #882e23; font-size: 14px; text-shadow: 0 0 3px #fff9e7, 0 0 5px #f7e9cd; }
+.composer-actions { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 7px; }
+.composer-actions button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: #283b32;
+  font-size: 14px;
+  text-shadow: 0 0 2px #fff9e7, 0 0 5px #f7e9cd;
+}
+.composer-actions #submit {
+  background: url('/art/seal.webp') center / contain no-repeat;
+  color: #fff6e4;
+  text-shadow: none;
+}
 
-.visually-hidden, #inscriptions-panel {
+@media (forced-colors: active) {
+  #word:focus-visible { outline: 2px solid Highlight; }
+  .composer-actions #submit { color: ButtonText; }
+}
+
+.visually-hidden {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -334,7 +358,6 @@ button:disabled:not(#submit) { opacity: .66; }
   #chapter h2 { margin-bottom: 5px; }
   #chapter-note { font-size: 13px; }
   #world[data-view="scroll"] #actions { justify-content: center; }
-  #composer { padding-inline: 28px; }
 }
 
 @media (max-height: 500px) {
@@ -370,4 +393,5 @@ button:disabled:not(#submit) { opacity: .66; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001s !important; transition-duration: .001s !important; }
+  #line-word { animation: none; }
 }

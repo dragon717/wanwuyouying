@@ -36,6 +36,7 @@
 @font-face { font-family: "Slide Qiuhong"; src: url("/fonts/leaf-16.woff2") format("woff2"); font-display: swap; unicode-range: U+9E38-FF64; }
 @font-face { font-family: "Liu Jian Mao Cao"; src: url("/fonts/bird.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: "Wanwu Moon Lettering"; src: url("/fonts/moon.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Slide Youran"; src: url("/fonts/moon-brush.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-01.woff2") format("woff2"); font-display: swap; unicode-range: U+20-4FCF; }
 @font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-02.woff2") format("woff2"); font-display: swap; unicode-range: U+4FD0-5439; }
 @font-face { font-family: "BaoCanMou HuiTing"; src: url("/fonts/rain-03.woff2") format("woff2"); font-display: swap; unicode-range: U+543B-5916; }

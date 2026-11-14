@@ -11,7 +11,8 @@
   <body>
     <main id="world" aria-label="万物有应">
       <div id="stage" aria-hidden="true"></div>
-      <div id="mark-labels" aria-hidden="true"></div>
+      <div id="mark-targets" role="group" aria-label="画中意象" hidden></div>
+      <p id="line-word" class="lettering" aria-hidden="true" hidden></p>
 
       <header class="masthead">
         <div class="wordmark"><span class="seal" aria-hidden="true">應</span><span>万物有应</span></div>
@@ -39,11 +40,6 @@
         </div>
       </section>
 
-      <section id="inscriptions-panel" class="paper-card" aria-labelledby="inscriptions-title" hidden>
-        <h2 id="inscriptions-title">画中题字</h2>
-        <ol id="inscriptions"></ol>
-      </section>
-
       <nav id="actions" aria-label="画卷操作">
         <button id="write" class="paper-pill" type="button" disabled>落一字</button>
         <button id="toggle" class="ink-pill" type="button" disabled><span id="toggle-label">展卷</span></button>
@@ -53,21 +49,17 @@
       <p id="announcement" class="visually-hidden" role="status"></p>
       <button id="reload" class="ink-pill" type="button" hidden>重新连接</button>
       <noscript>启用 JavaScript 后即可打开画卷。</noscript>
-    </main>
-
-    <dialog id="composer" class="paper-card" aria-labelledby="composer-title">
-      <form id="inscription">
-        <label id="composer-title" for="word">在此落字</label>
-        <input id="word" name="word" type="text" placeholder="如：风、雨、花、燕" maxlength="64" autocomplete="off" enterkeyhint="done" required>
-        <p id="ground-note"></p>
-        <p id="form-error" role="alert" hidden></p>
+      <form id="composer" aria-label="画卷题字" hidden>
+        <label id="composer-title" class="visually-hidden" for="word">在此落字</label>
+        <input id="word" class="lettering" name="word" type="text" placeholder="落一字" maxlength="64" autocomplete="off" enterkeyhint="done" aria-describedby="form-error" required>
         <div class="composer-actions">
-          <button id="cancel" class="paper-pill" type="button">收笔</button>
-          <button id="wake" class="paper-pill" type="button" hidden></button>
-          <button id="submit" class="ink-pill" type="submit">落墨</button>
+          <button id="submit" type="submit">落墨</button>
+          <button id="cancel" type="button">收笔</button>
+          <button id="wake" type="button" hidden></button>
         </div>
+        <p id="form-error" role="alert" hidden></p>
       </form>
-    </dialog>
+    </main>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

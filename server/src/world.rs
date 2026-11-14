@@ -1,5 +1,6 @@
 use crate::valley::{Point, Valley, ground, river_point};
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 
 const LINE_Y: f64 = 0.53;
 
@@ -26,71 +27,23 @@ enum Motif {
     Ink,
 }
 
+#[derive(Deserialize)]
+struct MotifTerms {
+    chinese: Vec<(String, Motif)>,
+    english: Vec<(String, Motif)>,
+}
+
+static MOTIFS: LazyLock<MotifTerms> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../client/src/motifs.json")).expect("valid motif terms")
+});
+
 impl Motif {
     fn from_text(text: &str) -> Self {
         // shortcut: a small local vocabulary, extend when new painted motifs are added.
-        use Motif::*;
-        const TERMS: &[(&str, Motif)] = &[
-            ("山风", Wind),
-            ("山風", Wind),
-            ("山茶", Flower),
-            ("水仙", Flower),
-            ("雨燕", Bird),
-            ("桂花", Flower),
-            ("月光", Moon),
-            ("流水", Water),
-            ("微风", Wind),
-            ("微風", Wind),
-            ("风", Wind),
-            ("風", Wind),
-            ("水", Water),
-            ("溪", Water),
-            ("河", Water),
-            ("浪", Water),
-            ("花", Flower),
-            ("梅", Flower),
-            ("荷", Flower),
-            ("桃", Flower),
-            ("叶", Leaf),
-            ("葉", Leaf),
-            ("银杏", Leaf),
-            ("銀杏", Leaf),
-            ("鸟", Bird),
-            ("鳥", Bird),
-            ("燕", Bird),
-            ("鹤", Bird),
-            ("鶴", Bird),
-            ("月", Moon),
-            ("雨", Rain),
-            ("山", Mountain),
-            ("岭", Mountain),
-            ("嶺", Mountain),
-            ("鱼", Fish),
-            ("魚", Fish),
-            ("鲤", Fish),
-            ("鯉", Fish),
-        ];
-        const ENGLISH: &[(&str, Motif)] = &[
-            ("wind", Wind),
-            ("breeze", Wind),
-            ("water", Water),
-            ("river", Water),
-            ("flower", Flower),
-            ("blossom", Flower),
-            ("leaf", Leaf),
-            ("leaves", Leaf),
-            ("bird", Bird),
-            ("swallow", Bird),
-            ("moon", Moon),
-            ("rain", Rain),
-            ("mountain", Mountain),
-            ("fish", Fish),
-            ("koi", Fish),
-        ];
-
         text.char_indices()
             .find_map(|(index, _)| {
-                TERMS
+                MOTIFS
+                    .chinese
                     .iter()
                     .find(|(term, _)| text[index..].starts_with(term))
                     .map(|(_, motif)| *motif)
@@ -98,13 +51,14 @@ impl Motif {
             .or_else(|| {
                 text.split(|c: char| !c.is_ascii_alphabetic())
                     .find_map(|word| {
-                        ENGLISH
+                        MOTIFS
+                            .english
                             .iter()
                             .find(|(term, _)| word.eq_ignore_ascii_case(term))
                             .map(|(_, motif)| *motif)
                     })
             })
-            .unwrap_or(Ink)
+            .unwrap_or(Self::Ink)
     }
 }
 
@@ -145,6 +99,11 @@ pub enum Event {
         y: f64,
         #[serde(default)]
         line_x: Option<f64>,
+    },
+    Revise {
+        id: String,
+        previous: String,
+        text: String,
     },
     Stir {
         x: f64,
@@ -208,13 +167,7 @@ impl World {
                 y,
                 line_x,
             } => {
-                let text = text.trim();
-                if text.is_empty()
-                    || text.chars().count() > 32
-                    || text.chars().any(char::is_control)
-                {
-                    return Err("请写 1 至 32 个字。");
-                }
+                let text = validate_text(&text)?;
                 validate([x, y])?;
                 if line_x.is_some_and(|position| !(0.0..=1.0).contains(&position)) {
                     return Err("这一笔的位置无效。");
@@ -253,6 +206,31 @@ impl World {
                     line_x,
                 });
                 if self.dimension == Dimension::Scroll {
+                    self.open_valley(now);
+                }
+                Ok(true)
+            }
+            Event::Revise { id, previous, text } => {
+                if self.dimension != Dimension::Scroll {
+                    return Err("请在展卷后改字。");
+                }
+                let text = validate_text(&text)?;
+                let mark = self
+                    .marks
+                    .iter_mut()
+                    .find(|mark| mark.id == id)
+                    .ok_or("画卷里找不到这一笔。")?;
+                if mark.text == text {
+                    return Ok(false);
+                }
+                if mark.text != previous {
+                    return Err("这一笔已有新题字，收笔后重新打开。");
+                }
+                mark.text = text.to_owned();
+                let motif = Motif::from_text(text);
+                if mark.motif != motif {
+                    mark.motif = motif;
+                    mark.awakened = None;
                     self.open_valley(now);
                 }
                 Ok(true)
@@ -359,6 +337,14 @@ impl World {
     }
 }
 
+fn validate_text(text: &str) -> Result<&str, &'static str> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > 32 || text.chars().any(char::is_control) {
+        return Err("请写 1 至 32 个字。");
+    }
+    Ok(text)
+}
+
 fn validate(at: Point) -> Result<(), &'static str> {
     at.iter()
         .all(|coordinate| (0.0..=1.0).contains(coordinate))
@@ -418,6 +404,34 @@ mod tests {
             (Motif::Ink, "相逢")
         );
         assert!(world.apply(write(1, "另一笔", [1.0, 0.0]), 0).is_err());
+    }
+
+    #[test]
+    fn revising_keeps_the_landing_point_and_applies_a_new_motif_once() {
+        let mut world = World::default();
+        let point = [0.4, 0.3];
+        world.apply(Event::Unroll, 100).unwrap();
+        world.apply(write(1, "望月", point), 200).unwrap();
+        let id = world.marks[0].id.clone();
+        let revise = |previous: &str, text: &str| Event::Revise {
+            id: id.clone(),
+            previous: previous.into(),
+            text: text.into(),
+        };
+
+        assert!(world.apply(revise("望月", ""), 300).is_err());
+        assert!(world.apply(revise("旧字", "雨"), 300).is_err());
+        assert!(world.apply(revise("望月", "明月"), 300).unwrap());
+        assert_eq!(world.marks[0].awakened, Some(200));
+        assert!(world.apply(revise("明月", "细雨"), 400).unwrap());
+        assert!(!world.apply(revise("明月", "细雨"), 500).unwrap());
+        assert_eq!(world.valley.as_ref().unwrap().showers.len(), 1);
+        assert_eq!(world.marks.len(), 1);
+        assert_eq!(world.marks[0].id, id);
+        assert_eq!(world.marks[0].text, "细雨");
+        assert_eq!(world.marks[0].motif, Motif::Rain);
+        assert_eq!(world.marks[0].awakened, Some(400));
+        assert_eq!([world.marks[0].x, world.marks[0].y], point);
     }
 
     #[test]

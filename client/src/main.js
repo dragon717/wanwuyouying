@@ -1,18 +1,25 @@
 import { InkScene } from './scene.js';
 import { LINE_Y, clamp, inWater, terrain } from './terrain.js';
+import motifTerms from './motifs.json';
 import './lettering-fonts.css';
 import './style.css';
 
 const element = (id) => document.getElementById(id);
 const world = element('world');
 const stage = element('stage');
-const labels = element('mark-labels');
+const targets = element('mark-targets');
+const lineWord = element('line-word');
 const composer = element('composer');
 const word = element('word');
 const formError = element('form-error');
+const submit = element('submit');
+const cancel = element('cancel');
 const toggle = element('toggle');
+const write = element('write');
 const wake = element('wake');
 const examples = [...document.querySelectorAll('[data-word]')];
+const markButtons = new Map();
+const wakeable = ['wind', 'water', 'rain'];
 const motifNames = {
   wind: '风', water: '水', flower: '花', leaf: '叶', bird: '燕',
   moon: '月', rain: '雨', mountain: '山', fish: '鱼', ink: '墨韵',
@@ -20,7 +27,21 @@ const motifNames = {
 let scene, state, anchor, pointer, pendingWrite, reading;
 let busy = false;
 let poll, feedbackTimer, noteTimer;
-let selectedMark;
+let selectedMark, returnFocus;
+let lineMark, lineTimer;
+let composing = false;
+
+function motifFor(text) {
+  for (let index = 0; index < text.length; index++) {
+    const match = motifTerms.chinese.find(([term]) => text.startsWith(term, index));
+    if (match) return match[1];
+  }
+  for (const token of text.split(/[^A-Za-z]+/)) {
+    const match = motifTerms.english.find(([term]) => token.toLowerCase() === term);
+    if (match) return match[1];
+  }
+  return 'ink';
+}
 
 async function request(event, signal) {
   const response = await fetch(event ? '/api/event' : '/api/state', {
@@ -37,10 +58,12 @@ async function request(event, signal) {
 
 function setBusy(value) {
   busy = value;
-  for (const button of [toggle, element('write'), ...examples]) button.disabled = busy || !state;
-  element('cancel').disabled = busy;
-  element('submit').disabled = busy;
+  const editing = !composer.hidden;
+  for (const button of [toggle, write, ...examples]) button.disabled = busy || editing || !state;
+  cancel.disabled = busy;
+  submit.disabled = busy;
   wake.disabled = busy;
+  for (const button of markButtons.values()) button.disabled = busy || editing;
 }
 
 function announce(message) {
@@ -65,14 +88,27 @@ function update(next) {
     for (const id of ['intro', 'examples', 'gesture']) element(id).hidden = scroll;
     element('chapter').hidden = !scroll;
     element('toggle-label').textContent = scroll ? '归弦' : '展卷';
+    targets.hidden = !scroll;
+    hideLineWord();
+    if (previous) closeComposer();
   }
-  if (previous?.dimension !== next.dimension || previous?.marks.length !== next.marks.length) {
-    element('inscriptions-panel').hidden = next.marks.length === 0;
-    element('inscriptions').replaceChildren(...next.marks.map((mark) => {
-      const item = document.createElement('li');
-      item.textContent = mark.text + ' · ' + (scroll ? motifNames[mark.motif] : '墨点');
-      return item;
-    }));
+  if (scroll) {
+    next.marks.forEach((mark, index) => {
+      if (!markButtons.has(mark.id)) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'mark-target';
+        button.disabled = busy || !composer.hidden;
+        button.addEventListener('click', () => {
+          const current = state.marks.find(({ id }) => id === mark.id);
+          if (current) openComposer(...scene.screen([current.x, current.y]), '', current);
+        });
+        markButtons.set(mark.id, button);
+        targets.append(button);
+      }
+      markButtons.get(mark.id).setAttribute('aria-label', `编辑第 ${index + 1} 笔 · ${motifNames[mark.motif]}`);
+    });
+    positionTargets();
   }
   if (scroll && previous?.valley && next.valley) {
     if (!previous.valley.breeze_since && next.valley.breeze_since) note('枝梢舒展开了。风也开始替树拢叶。');
@@ -131,71 +167,170 @@ async function dispatch(event, onSuccess, onError = (error) => showFeedback(erro
   }
 }
 
-function openComposer(x, y, text = '') {
-  if (!state || busy || composer.open) return;
+function openComposer(x, y, text = '', mark = null) {
+  if (!state || busy || !composer.hidden) return;
   const [u, v] = scene.normalized(x, y);
-  anchor = { x: x / scene.width, y: y / scene.height, u, v };
+  anchor = { lineX: x / scene.width, point: mark ? [mark.x, mark.y] : [u, v] };
   pendingWrite = null;
-  selectedMark = state.dimension === 'scroll' ? scene.wakeAt(x, y) : null;
-  wake.hidden = !selectedMark;
-  if (selectedMark) wake.textContent = '唤' + motifNames[selectedMark.motif];
-  word.value = text;
+  returnFocus = document.activeElement;
+  selectedMark = mark;
+  composing = false;
+  if (mark && wakeable.includes(mark.motif)) wake.textContent = '唤' + motifNames[mark.motif];
+  submit.textContent = mark ? '改字' : '落墨';
+  word.value = mark?.text ?? text;
   formError.hidden = true;
-  const place = inWater([u, v], state.valley?.rocks) ? '溪面' : v < .48 ? '山间' : '岸边';
-  element('ground-note').textContent = state.dimension === 'line' ? '这一笔先以像素字留在线上。' : place;
-  composer.showModal();
-  positionComposer();
+  composer.hidden = false;
+  setBusy(false);
+  hideLineWord();
+  updateLettering();
   word.focus({ preventScroll: true });
   if (text) word.select();
 }
 
-function positionComposer() {
-  if (!composer.open) return;
-  const { x, y } = anchor;
-  const viewport = window.visualViewport;
-  const top = viewport?.offsetTop ?? 0;
-  const left = viewport?.offsetLeft ?? 0;
-  const width = viewport?.width ?? window.innerWidth;
-  const height = viewport?.height ?? window.innerHeight;
-  composer.style.maxHeight = `${height - 24}px`;
-  const bounds = composer.getBoundingClientRect();
-  const roomBelow = top + height - y * scene.height;
-  const targetTop = roomBelow > bounds.height + 35
-    ? y * scene.height + 23 : y * scene.height - bounds.height - 23;
-  composer.style.left = `${clamp(x * scene.width - bounds.width / 2, left + 12, left + width - bounds.width - 12)}px`;
-  composer.style.top = `${clamp(targetTop, top + 12, top + height - bounds.height - 12)}px`;
+function closeComposer(restoreFocus = false) {
+  if (composer.hidden) return;
+  composer.hidden = true;
+  word.value = '';
+  composing = false;
+  setBusy(busy);
+  if (restoreFocus) {
+    const target = returnFocus instanceof HTMLButtonElement && !returnFocus.disabled && !returnFocus.closest('[hidden]')
+      ? returnFocus : markButtons.get(selectedMark?.id) ?? write;
+    target.focus({ preventScroll: true });
+  }
+  returnFocus = null;
+  selectedMark = null;
 }
 
-element('inscription').addEventListener('submit', (event) => {
+function updateLettering() {
+  const text = word.value.trim();
+  const original = text === selectedMark?.text;
+  composer.dataset.motif = original ? selectedMark.motif : motifFor(text);
+  wake.hidden = !original || !wakeable.includes(selectedMark.motif);
+  formError.hidden = true;
+  positionComposer();
+}
+
+function showFormError(message) {
+  formError.textContent = message;
+  formError.hidden = false;
+  positionComposer();
+  word.focus({ preventScroll: true });
+}
+
+function positionComposer() {
+  if (composer.hidden) return;
+  const line = state.dimension === 'line';
+  const [x, y] = line ? [anchor.lineX * scene.width, LINE_Y * scene.height]
+    : scene.screen(anchor.point);
+  const viewport = window.visualViewport;
+  const left = (viewport?.offsetLeft ?? 0) + 12;
+  const right = left + (viewport?.width ?? scene.width) - 24;
+  const top = (viewport?.offsetTop ?? 0) + 12;
+  const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? scene.height) - 12;
+  const cells = Array.from(word.value).reduce((len, char) => len + (char.codePointAt(0) > 0xff ? 1 : .58), 0);
+  const size = parseFloat(getComputedStyle(word).fontSize);
+  const width = Math.min(right - left, clamp((cells + .7) * size, line ? 150 : 170, line ? 360 : 520));
+  composer.style.width = `${width}px`;
+  composer.style.left = `${clamp(x - width / 2, left, right - width)}px`;
+  composer.style.top = `${clamp(y - word.offsetHeight / 2, top, bottom - composer.offsetHeight)}px`;
+}
+
+function positionTargets() {
+  if (!state || targets.hidden) return;
+  for (const mark of state.marks) {
+    const [x, y] = scene.screen([mark.x, mark.y]);
+    const button = markButtons.get(mark.id);
+    button.hidden = x < 0 || x > scene.width || y < 0 || y > scene.height;
+    button.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
+  }
+}
+
+function hideLineWord() {
+  clearTimeout(lineTimer);
+  lineMark = null;
+  lineWord.hidden = true;
+  lineWord.textContent = '';
+}
+
+function positionLineWord() {
+  if (!lineMark) return;
+  const x = (lineMark.line_x ?? lineMark.x) * scene.width;
+  const width = lineWord.offsetWidth;
+  lineWord.style.left = `${clamp(x - width / 2, 12, scene.width - width - 12)}px`;
+  lineWord.style.top = `${LINE_Y * scene.height - 13}px`;
+}
+
+function showLineWord(mark) {
+  hideLineWord();
+  lineMark = mark;
+  lineWord.textContent = mark.text;
+  lineWord.hidden = false;
+  positionLineWord();
+  document.fonts.ready.then(positionLineWord);
+  lineTimer = setTimeout(hideLineWord, 1600);
+}
+
+word.addEventListener('input', (event) => {
+  if (!composing && !event.isComposing) updateLettering();
+});
+word.addEventListener('compositionstart', () => { composing = true; });
+word.addEventListener('compositionend', () => {
+  composing = false;
+  updateLettering();
+});
+word.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && (composing || event.isComposing || event.keyCode === 229)) {
+    event.preventDefault();
+  }
+});
+composer.addEventListener('submit', (event) => {
   event.preventDefault();
-  if (busy) return;
+  if (busy || composing || composer.hidden) return;
   const text = word.value.trim();
   if (!text || [...text].length > 32) {
-    formError.textContent = '请写 1 至 32 个字。';
-    formError.hidden = false;
+    showFormError('请写 1 至 32 个字。');
+    return;
+  }
+  if (selectedMark?.text === text) {
+    closeComposer(true);
     return;
   }
   formError.hidden = true;
   if (pendingWrite?.text !== text) {
-    pendingWrite = { type: 'write', id: crypto.randomUUID(), text, x: anchor.u, y: anchor.v };
-    if (state.dimension === 'line') pendingWrite.line_x = clamp(anchor.x);
+    const [x, y] = anchor.point;
+    pendingWrite = selectedMark ? { type: 'revise', id: selectedMark.id, previous: selectedMark.text, text }
+      : { type: 'write', id: crypto.randomUUID(), text, x, y };
+    if (state.dimension === 'line') pendingWrite.line_x = clamp(anchor.lineX);
   }
   const eventToSend = pendingWrite;
+  word.readOnly = true;
   dispatch(eventToSend, () => {
-    composer.close();
+    word.readOnly = false;
+    closeComposer(true);
     const mark = state.marks.find(({ id }) => id === eventToSend.id);
-    if (mark) announce(`「${mark.text}」${state.dimension === 'line' ? '已落在墨线上' : '已题在画卷里'}`);
+    if (mark && state.dimension === 'line') {
+      showLineWord(mark);
+      announce(`「${mark.text}」已落在墨线上`);
+    } else {
+      announce(eventToSend.type === 'revise' ? '已改写这一笔' : '已题在画卷里');
+    }
   }, (error) => {
-    formError.textContent = error.message;
-    formError.hidden = false;
-    word.focus();
+    word.readOnly = false;
+    showFormError(error.message);
+    if (eventToSend.type === 'revise') refresh();
   });
 });
 
-element('cancel').addEventListener('click', () => composer.close());
-composer.addEventListener('cancel', (event) => { if (busy) event.preventDefault(); });
+cancel.addEventListener('click', () => closeComposer(true));
+world.addEventListener('keydown', (event) => {
+  if (composing || event.isComposing || event.keyCode === 229 || event.key !== 'Escape' || busy || composer.hidden) return;
+  event.preventDefault();
+  closeComposer(true);
+});
 window.visualViewport?.addEventListener('resize', positionComposer);
-element('write').addEventListener('click', () => {
+window.visualViewport?.addEventListener('scroll', positionComposer);
+write.addEventListener('click', () => {
   openComposer(scene.width * .51, scene.height * (state.dimension === 'line' ? LINE_Y : .70));
 });
 examples.forEach((button, index) => {
@@ -211,11 +346,15 @@ function view(u) {
 }
 
 wake.addEventListener('click', () => {
-  if (!selectedMark) return;
+  if (busy || !selectedMark) return;
   const id = selectedMark.id;
-  dispatch({ type: 'wake', id }, () => composer.close(), (error) => {
-    formError.textContent = error.message;
-    formError.hidden = false;
+  word.readOnly = true;
+  dispatch({ type: 'wake', id }, () => {
+    word.readOnly = false;
+    closeComposer(true);
+  }, (error) => {
+    word.readOnly = false;
+    showFormError(error.message);
   });
 });
 
@@ -254,8 +393,11 @@ stage.addEventListener('pointerup', (event) => {
     }
     return;
   }
-  openComposer(down.x, down.y);
-  if (scroll && (inWater(down.at, state.valley?.rocks) || scene.leafAt(down.at))) {
+  if (!composer.hidden) return;
+  const mark = scroll ? scene.markAt(down.x, down.y) : null;
+  const [atX, atY] = mark ? scene.screen([mark.x, mark.y]) : [down.x, down.y];
+  openComposer(atX, atY, '', mark);
+  if (!mark && scroll && (inWater(down.at, state.valley?.rocks) || scene.leafAt(down.at))) {
     const [u, v] = down.at;
     dispatch({ type: 'touch', x: u, y: v }, null, () => {});
   }
@@ -272,9 +414,12 @@ async function start() {
   element('reload').hidden = true;
   try {
     const next = await request();
-    scene ??= await InkScene.mount(stage, labels);
+    scene ??= await InkScene.mount(stage);
     const resize = () => {
       element('view-controls').hidden = scene.cover.min > -24;
+      positionTargets();
+      positionComposer();
+      positionLineWord();
     };
     scene.onResize = resize;
     resize();

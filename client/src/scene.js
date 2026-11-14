@@ -6,7 +6,7 @@ import { LINE_Y, clamp, coverFor, distance, ease, fishPoint, inWater, leafPoint,
 
 const STILL = ['valley', 'valley-before', 'line', 'dot', 'sprig'];
 const CELLS = { bird: 6, fish: 6, wind: 4, water: 4, flower: 6, leaf: 4, rain: 4, moon: 4, mountain: 4, ink: 4, bank: 3, droplets: 4 };
-const WAKEABLE = ['wind', 'water', 'rain'];
+const SPRITE_MOTIFS = ['bird', 'fish', 'moon', 'ink'];
 const CROWN = [[.474, .330], [.594, .247], [.641, .116], [.791, .210], [.894, .164]];
 const TAU = Math.PI * 2;
 const PATROL_MS = 13_500;
@@ -60,13 +60,12 @@ async function loadArt() {
 }
 
 export class InkScene {
-  static async mount(host, labels) {
-    return new InkScene(host, labels, await loadArt());
+  static async mount(host) {
+    return new InkScene(host, await loadArt());
   }
 
-  constructor(host, labels, art) {
+  constructor(host, art) {
     this.host = host;
-    this.labels = labels;
     this.art = art;
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
     this.scene = new Scene();
@@ -168,7 +167,6 @@ export class InkScene {
     this.valley.position.set(this.left + width / 2, this.height - top - height / 2, 0);
     this.valley.scale.set(width, height, 1);
     this.valley.material.uniforms.lineOrigin.value = 1 - (this.height * LINE_Y - top) / height;
-    this.labelsNeedLayout = true;
     this.onResize?.();
   }
 
@@ -194,10 +192,18 @@ export class InkScene {
       !leaf.nestled && distance(leafPoint(leaf, this.reduced.matches ? leaf.lands : this.now()), at) < .04);
   }
 
-  wakeAt(x, y) {
-    const at = this.normalized(x, y);
-    return this.state.marks.findLast((mark) =>
-      WAKEABLE.includes(mark.motif) && distance([mark.x, mark.y], at) < 18 / this.cover.height);
+  markAt(x, y) {
+    let closest;
+    let nearest = Infinity;
+    for (const mark of this.state.marks) {
+      const [atX, atY] = this.screen([mark.x, mark.y]);
+      const gap = Math.hypot(x - atX, y - atY);
+      const reach = mark.motif === 'moon' ? Math.max(18, this.cover.width * .031) : 18;
+      if (gap > reach || gap > nearest) continue;
+      closest = mark;
+      nearest = gap;
+    }
+    return closest;
   }
 
   setState(state) {
@@ -212,51 +218,13 @@ export class InkScene {
     this.state = state;
     for (const mark of state.marks) {
       if (this.actors.has(mark.id)) continue;
-      const label = document.createElement('span');
-      label.className = 'mark-label';
-      label.dataset.motif = mark.motif;
-      if (mark.text.length > 8) label.classList.add('mark-label--long');
-      label.textContent = mark.text;
-      this.labels.append(label);
-      this.labelsNeedLayout = true;
       this.actors.set(mark.id, {
-        label,
         dot: this.sprite('dot', 21),
-        sprite: ['bird', 'fish', 'moon', 'ink', ...WAKEABLE].includes(mark.motif)
-          ? this.sprite(WAKEABLE.includes(mark.motif) ? 'ink' : mark.motif, 7) : null,
+        sprite: this.sprite('ink', 7),
         entered: time,
       });
     }
     this.draw(time);
-  }
-
-  markPosition(mark, opening, point = this.screen([mark.x, mark.y])) {
-    return [
-      mix((mark.line_x ?? mark.x) * this.width, point[0], opening),
-      mix(this.height * LINE_Y, point[1], opening),
-    ];
-  }
-
-  layoutLabels(opening) {
-    const view = opening < .5 ? 'line' : 'scroll';
-    if (this.labels.dataset.view !== view) this.labels.dataset.view = view;
-    const inset = 12;
-    const edge = Math.min(this.width * .22, 132);
-    for (const mark of this.state.marks) {
-      const { label } = this.actors.get(mark.id);
-      const [x, y] = this.markPosition(mark, opening);
-      label.hidden = x < 0 || x > this.width || y < 0 || y > this.height;
-      if (label.hidden) continue;
-      const left = clamp(x, inset, this.width - inset);
-      const offset = .5 * (clamp((left - inset) / edge) + 1 - clamp((this.width - inset - left) / edge));
-      const below = y < Math.min(190, this.height * .32)
-        || view === 'scroll' && y < this.height * .62 && mark.text.length > 8;
-      label.style.left = `${Math.round(left)}px`;
-      label.style.top = `${Math.round(below ? y + 12 : y - 13)}px`;
-      label.style.translate = `${-100 * offset}% ${below ? '0' : '-100%'}`;
-    }
-    this.labelOpening = opening;
-    this.labelsNeedLayout = false;
   }
 
   place(sprite, name, frame, x, y, width, opacity, angle = 0, flip = false, stretch = 1) {
@@ -322,7 +290,6 @@ export class InkScene {
     const reveal = clamp((opening - .28) / .72);
     if (valley && reveal > .001) this.drawValley(valley, clock, reveal, reduced);
     for (const [i, mark] of (this.state?.marks ?? []).entries()) this.drawMark(mark, i, time, clock, opening, reveal, reduced);
-    if (this.state && (this.labelsNeedLayout || this.labelOpening !== opening)) this.layoutLabels(opening);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -411,23 +378,18 @@ export class InkScene {
   drawMark(mark, index, time, now, opening, reveal, reduced) {
     const actor = this.actors.get(mark.id);
     const ink = reduced ? 1 : ease(clamp((time - actor.entered) / 550));
-    const point = this.screen([mark.x, mark.y]);
-    const [px, py] = point;
-    const [x, y] = this.markPosition(mark, opening, point);
-    this.place(actor.dot, 'dot', 0, x, y, 16 + 7 * ink, ink * (1 - opening));
-    if (!actor.sprite) return;
+    const [px, py] = this.screen([mark.x, mark.y]);
+    const x = mix((mark.line_x ?? mark.x) * this.width, px, opening);
+    const y = mix(this.height * LINE_Y, py, opening);
+    const trace = mark.motif === 'ink' || mark.motif === 'moon' ? 0 : .62 * reveal;
+    this.place(actor.dot, 'dot', 0, x, y, mix(16 + 7 * ink, 11, opening), ink * (1 - opening) + trace);
     actor.sprite.visible = false;
-    if (mark.awakened == null || reveal <= .001 || !this.state.valley) return;
+    if (mark.awakened == null || reveal <= .001 || !this.state.valley || !SPRITE_MOTIFS.includes(mark.motif)) return;
 
     const age = Math.max(0, now - mark.awakened) / 1000;
     const alpha = reveal * (reduced ? 1 : ease(clamp(age * 1.8)));
     const width = this.cover.width;
     const valley = this.state.valley;
-    if (WAKEABLE.includes(mark.motif)) {
-      actor.sprite.renderOrder = 7;
-      this.place(actor.sprite, 'ink', 3, px, py, width * .013, alpha * .58);
-      return;
-    }
     if (mark.motif === 'fish') {
       const phase = reduced ? index : age * .54 + index * 1.2;
       const center = clamp(mark.y, .687, .885);

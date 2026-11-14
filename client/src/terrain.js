@@ -29,8 +29,25 @@ export function inWater([x, y], rocks = []) {
   if (y < terrain.river[0][0]) return false;
   const [center, half] = riverPoint(y);
   return Math.abs(x - center) < half
-    && !terrain.stones.some(([u, v, w, h]) => ((x - u) / w) ** 2 + ((y - v) / h) ** 2 < 1)
+    && !onStone([x, y])
     && !rocks.some(({ at, in_water }) => in_water && distance(at, [x, y]) < .035);
+}
+
+function onStone([x, y]) {
+  return terrain.stones.some(([u, v, w, h]) => ((x - u) / w) ** 2 + ((y - v) / h) ** 2 < 1);
+}
+
+export function ground(point) {
+  // Match the bank placement used by the valley rules.
+  const bank = ([x, y]) => y >= .57 && x >= .20 && !inWater([x, y]) && !onStone([x, y]);
+  if (bank(point)) return point;
+  const [x, y] = point;
+  if (y >= .57) {
+    const [center, width] = riverPoint(y);
+    const edge = Math.min(.973, center + width + .016);
+    if (bank([edge, y]) && Math.abs(x - edge) < .19) return [edge, y];
+  }
+  return terrain.meadow.reduce((closest, at) => distance(at, point) < distance(closest, point) ? at : closest);
 }
 
 export function leafPoint(leaf, now) {

@@ -138,7 +138,7 @@ export class InkLanding {
 
   draw(view, sprite, time, opening) {
     const phase = clamp((time - this.started) / LANDING_MS);
-    const [px, py] = view.screen([this.mark.x, this.mark.y]);
+    const [px, py] = view.screen(this.origin ?? [this.mark.x, this.mark.y]);
     const letterSize = clamp(view.width * .0425, 32, 62);
     const scale = Math.min(letterSize / 64, view.width * .78 / this.canvas.width);
     const w = this.canvas.width * scale;

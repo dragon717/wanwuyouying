@@ -132,15 +132,18 @@ impl World {
     }
 
     pub fn advance(&mut self, now: u64) -> bool {
-        if self.dimension == Dimension::Scroll && self.valley.is_none() {
+        if self.dimension == Dimension::Scroll
+            && (self.valley.is_none() || self.marks.iter().any(|mark| mark.awakened.is_none()))
+        {
             self.open_valley(now);
             return true;
         }
+        let restored = self.dimension == Dimension::Scroll && self.restore_written_leaves(now);
         let has_bird = self.has(Motif::Bird);
         let Some(valley) = &mut self.valley else {
             return false;
         };
-        if valley.next_change.is_some_and(|due| due <= now) {
+        if restored || valley.next_change.is_some_and(|due| due <= now) {
             valley.advance(now, has_bird);
             return true;
         }
@@ -229,6 +232,13 @@ impl World {
                 mark.text = text.to_owned();
                 let motif = Motif::from_text(text);
                 if mark.motif != motif {
+                    if mark.motif == Motif::Leaf
+                        && let Some(valley) = &mut self.valley
+                    {
+                        valley
+                            .leaves
+                            .retain(|leaf| leaf.mark_id.as_deref() != Some(id.as_str()));
+                    }
                     mark.motif = motif;
                     mark.awakened = None;
                     self.open_valley(now);
@@ -300,7 +310,11 @@ impl World {
             .iter()
             .filter(|mark| mark.awakened.is_none() && mark.motif != Motif::Wind)
         {
-            Self::respond(valley, mark.motif, [mark.x, mark.y], now);
+            if mark.motif == Motif::Leaf {
+                valley.add_leaf(&mark.id, [mark.x, mark.y], now);
+            } else {
+                Self::respond(valley, mark.motif, [mark.x, mark.y], now);
+            }
         }
         for mark in self.marks.iter_mut().filter(|mark| mark.awakened.is_none()) {
             if mark.motif == Motif::Wind {
@@ -308,8 +322,38 @@ impl World {
             }
             mark.awakened = Some(now);
         }
+        self.restore_written_leaves(now);
         let bird = self.has(Motif::Bird);
         self.valley.as_mut().unwrap().advance(now, bird);
+    }
+
+    fn restore_written_leaves(&mut self, now: u64) -> bool {
+        let Some(valley) = &mut self.valley else {
+            return false;
+        };
+        let mut changed = false;
+        for mark in &self.marks {
+            if mark.motif != Motif::Leaf
+                || mark.awakened.is_none()
+                || valley
+                    .leaves
+                    .iter()
+                    .any(|leaf| leaf.mark_id.as_deref() == Some(mark.id.as_str()))
+            {
+                continue;
+            }
+            let at = [mark.x, mark.y];
+            if let Some(leaf) = valley.leaves.iter_mut().find(|leaf| {
+                leaf.mark_id.is_none() && Some(leaf.moves) == mark.awakened && leaf.source == at
+            }) {
+                leaf.mark_id = Some(mark.id.clone());
+            } else {
+                // shortcut: old saves lost the link when leaves moved, restore if no original can be identified.
+                valley.add_leaf(&mark.id, at, now);
+            }
+            changed = true;
+        }
+        changed
     }
 
     fn respond(valley: &mut Valley, motif: Motif, at: Point, now: u64) {
@@ -330,7 +374,6 @@ impl World {
             }
             Motif::Rain => valley.rain(at, now),
             Motif::Flower => valley.plant(ground(at), now, false),
-            Motif::Leaf => valley.add_leaf(at, now),
             Motif::Mountain => valley.raise(at, now),
             _ => {}
         }
@@ -432,6 +475,75 @@ mod tests {
         assert_eq!(world.marks[0].motif, Motif::Rain);
         assert_eq!(world.marks[0].awakened, Some(400));
         assert_eq!([world.marks[0].x, world.marks[0].y], point);
+    }
+
+    #[test]
+    fn writing_a_leaf_works_when_natural_leaves_are_full() {
+        let mut world = World::default();
+        world.apply(Event::Unroll, 100).unwrap();
+        let valley = world.valley.as_mut().unwrap();
+        let natural = valley.leaves[0].clone();
+        valley.leaves.resize(36, natural);
+        let point = [0.54, 0.37];
+        assert!(world.apply(write(1, "叶", point), 200).unwrap());
+        let id = world.marks[0].id.clone();
+        let leaves = &world.valley.as_ref().unwrap().leaves;
+        assert_eq!(leaves.len(), 37);
+        assert_eq!(leaves[36].mark_id.as_deref(), Some(id.as_str()));
+        assert_eq!(leaves[36].source, point);
+        assert!(!world.apply(write(1, "叶", point), 250).unwrap());
+
+        world
+            .apply(
+                Event::Stir {
+                    x: point[0],
+                    y: point[1],
+                    to: [0.7, 0.56],
+                },
+                300,
+            )
+            .unwrap();
+        let moved = &world.valley.as_ref().unwrap().leaves[36];
+        assert_eq!(moved.mark_id.as_deref(), Some(id.as_str()));
+        assert_ne!(moved.moves, 200);
+        world
+            .apply(
+                Event::Revise {
+                    id,
+                    previous: "叶".into(),
+                    text: "秋叶".into(),
+                },
+                350,
+            )
+            .unwrap();
+        assert_eq!(world.valley.as_ref().unwrap().leaves.len(), 37);
+    }
+
+    #[test]
+    fn old_leaf_marks_are_linked_or_restored_once() {
+        let mut world = World::default();
+        world.apply(Event::Unroll, 100).unwrap();
+        world.apply(write(1, "银杏", [0.54, 0.37]), 200).unwrap();
+        world.apply(write(2, "枫叶", [0.58, 0.41]), 250).unwrap();
+        let valley = world.valley.as_mut().unwrap();
+        valley.leaves.pop();
+        valley.leaves.last_mut().unwrap().mark_id = None;
+        let old_count = valley.leaves.len();
+
+        let saved = serde_json::to_string(&world).unwrap();
+        let mut world: World = serde_json::from_str(&saved).unwrap();
+        assert!(world.advance(300));
+        assert!(!world.advance(301));
+        let leaves = &world.valley.as_ref().unwrap().leaves;
+        assert_eq!(leaves.len(), old_count + 1);
+        assert_eq!(
+            leaves[old_count - 1].mark_id.as_deref(),
+            Some(world.marks[0].id.as_str())
+        );
+        assert_eq!(
+            leaves[old_count].mark_id.as_deref(),
+            Some(world.marks[1].id.as_str())
+        );
     }
 
     #[test]

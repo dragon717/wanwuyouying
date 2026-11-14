@@ -79,10 +79,10 @@ function note(message) {
   noteTimer = setTimeout(() => { element('chapter-note').textContent = '轻点落字，拖动拂风。'; }, 6800);
 }
 
-function update(next) {
+function update(next, landing) {
   const previous = state;
   state = next;
-  scene.setState(next);
+  scene.setState(next, landing);
   const scroll = next.dimension === 'scroll';
   if (previous?.dimension !== next.dimension) {
     world.dataset.view = next.dimension;
@@ -103,7 +103,7 @@ function update(next) {
         button.disabled = busy || !composer.hidden;
         button.addEventListener('click', () => {
           const current = state.marks.find(({ id }) => id === mark.id);
-          if (current) openComposer(...scene.screen([current.x, current.y]), '', current);
+          if (current) openComposer(...scene.markScreen(current), '', current);
         });
         markButtons.set(mark.id, button);
         targets.append(button);
@@ -159,7 +159,8 @@ async function dispatch(event, onSuccess, onError = (error) => showFeedback(erro
   reading?.abort();
   setBusy(true);
   try {
-    update(await request(event));
+    const landing = event.type === 'revise' ? { id: event.id, point: anchor.point } : null;
+    update(await request(event), landing);
     setBusy(false);
     onSuccess?.();
   } catch (error) {
@@ -172,7 +173,7 @@ async function dispatch(event, onSuccess, onError = (error) => showFeedback(erro
 function openComposer(x, y, text = '', mark = null) {
   if (!state || busy || !composer.hidden) return;
   const [u, v] = scene.normalized(x, y);
-  anchor = { lineX: x / scene.width, point: mark ? [mark.x, mark.y] : [u, v] };
+  anchor = { lineX: x / scene.width, point: [u, v] };
   pendingWrite = null;
   returnFocus = document.activeElement;
   selectedMark = mark;
@@ -272,7 +273,7 @@ function positionComposer() {
 function positionTargets() {
   if (!state || targets.hidden) return;
   for (const mark of state.marks) {
-    const [x, y] = scene.screen([mark.x, mark.y]);
+    const [x, y] = scene.markScreen(mark);
     const button = markButtons.get(mark.id);
     button.hidden = x < 0 || x > scene.width || y < 0 || y > scene.height;
     button.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
@@ -434,7 +435,7 @@ stage.addEventListener('pointerup', (event) => {
   }
   if (!composer.hidden) return;
   const mark = scroll ? scene.markAt(down.x, down.y) : null;
-  const [atX, atY] = mark ? scene.screen([mark.x, mark.y]) : [down.x, down.y];
+  const [atX, atY] = mark ? scene.markScreen(mark) : [down.x, down.y];
   openComposer(atX, atY, '', mark);
   if (!mark && scroll && (inWater(down.at, state.valley?.rocks) || scene.leafAt(down.at))) {
     const [u, v] = down.at;

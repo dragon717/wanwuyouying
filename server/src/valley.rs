@@ -98,8 +98,10 @@ pub struct SeedFlight {
     pub lands: u64,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Leaf {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark_id: Option<String>,
     pub at: Point,
     pub source: Point,
     pub target: Point,
@@ -156,6 +158,7 @@ pub struct Valley {
 
 const RAIN_MS: u64 = 5_800;
 const GUST_MS: u64 = 3_400;
+const NATURAL_LEAF_LIMIT: usize = 36;
 
 impl Valley {
     pub fn new(now: u64, gathered: [bool; 3], tended: bool) -> Self {
@@ -174,6 +177,7 @@ impl Valley {
             let nestled = tended || gathered.get(i).copied().unwrap_or(false);
             let at = if nestled { Self::root_leaf(i) } else { at };
             valley.leaves.push(Leaf {
+                mark_id: None,
                 at,
                 source: at,
                 target: at,
@@ -251,24 +255,42 @@ impl Valley {
         }
     }
 
-    pub fn add_leaf(&mut self, at: Point, now: u64) {
-        if self.leaves.len() < 36 {
-            let target = if in_water(at) {
-                let y = (at[1] + 0.10).min(0.98);
-                let [center, width] = river_point(y);
-                ground([center + width + 0.018, y])
-            } else {
-                ground(at)
-            };
-            self.leaves.push(Leaf {
-                at: target,
-                source: at,
-                target,
-                moves: now,
-                lands: now + 2_700,
-                nestled: false,
-            });
-        }
+    pub fn add_leaf(&mut self, id: &str, at: Point, now: u64) {
+        let mut target = if in_water(at) {
+            let y = (at[1] + 0.10).min(0.98);
+            let [center, width] = river_point(y);
+            ground([center + width + 0.018, y])
+        } else {
+            ground(at)
+        };
+        target[0] = target[0].clamp(0.018, 0.982);
+        let [landing_x, landing_y] = target;
+        target = std::iter::once(target)
+            .chain((1..=12).map(|n| {
+                let angle = n as f64 * 2.399_96;
+                let radius = 0.024 * (n as f64).sqrt();
+                [
+                    (landing_x + angle.cos() * radius).clamp(0.018, 0.982),
+                    (landing_y + angle.sin() * radius).clamp(0.022, 0.978),
+                ]
+            }))
+            .find(|&point| {
+                on_bank(point)
+                    && self
+                        .leaves
+                        .iter()
+                        .all(|leaf| distance(leaf.target, point) >= 0.038)
+            })
+            .unwrap_or(target);
+        self.leaves.push(Leaf {
+            mark_id: Some(id.to_owned()),
+            at: target,
+            source: at,
+            target,
+            moves: now,
+            lands: now + 2_700,
+            nestled: false,
+        });
     }
 
     fn root_leaf(index: usize) -> Point {
@@ -278,6 +300,15 @@ impl Valley {
             TERRAIN.root[0] + phase.cos() * radius,
             TERRAIN.root[1] + phase.sin() * radius * 0.48,
         ]
+    }
+
+    fn resting_target(&self, index: usize) -> Point {
+        if self.leaves[index].mark_id.is_none() {
+            return Self::root_leaf(index);
+        }
+        let [x, y] = Self::root_leaf(index);
+        let [root_x, root_y] = TERRAIN.root;
+        [root_x + (x - root_x) * 2.6, root_y + (y - root_y) * 2.6]
     }
 
     pub fn leaf_position(leaf: &Leaf, now: u64) -> Point {
@@ -318,14 +349,14 @@ impl Valley {
             self.gusts.remove(0);
         }
         for i in 0..self.leaves.len() {
-            let leaf = self.leaves[i];
-            let pos = Self::leaf_position(&leaf, now);
+            let leaf = &self.leaves[i];
+            let pos = Self::leaf_position(leaf, now);
             if leaf.nestled || distance(pos, at) > radius {
                 continue;
             }
             let toward_root = aim_at_root || distance(at, TERRAIN.root) < 0.10;
             let target = if toward_root {
-                Self::root_leaf(i)
+                self.resting_target(i)
             } else {
                 ground([
                     (pos[0] + direction[0] * 0.74).clamp(0.01, 0.99),
@@ -379,7 +410,7 @@ impl Valley {
             .iter()
             .position(|leaf| !leaf.nestled && distance(Self::leaf_position(leaf, now), at) < 0.04)
         {
-            self.lift_leaf(i, Self::root_leaf(i), now, 1_300);
+            self.lift_leaf(i, self.resting_target(i), now, 1_300);
             changed = true;
         }
         if self.open_water(at) {
@@ -418,7 +449,8 @@ impl Valley {
             }
             leaf.at = leaf.target;
             leaf.source = leaf.target;
-            if !leaf.nestled && distance(leaf.at, TERRAIN.root) < 0.05 {
+            let root_reach = if leaf.mark_id.is_some() { 0.14 } else { 0.05 };
+            if !leaf.nestled && distance(leaf.at, TERRAIN.root) < root_reach {
                 leaf.nestled = true;
                 self.feed_tree(0.12, now);
             }
@@ -499,7 +531,7 @@ impl Valley {
             }
             if self.next_breeze.is_some_and(|due| now >= due) {
                 let at = self.leaves[i].at;
-                self.lift_leaf(i, Self::root_leaf(i), now, 2_700);
+                self.lift_leaf(i, self.resting_target(i), now, 2_700);
                 self.gusts.push(Gust {
                     at,
                     to: TERRAIN.root,
@@ -512,15 +544,19 @@ impl Valley {
             self.next_breeze = None;
         }
         if self.next_leaf.is_some_and(|due| now >= due) {
-            let spare = self.leaves.iter().filter(|leaf| !leaf.nestled).count();
-            if spare < 8 && self.leaves.len() < 36 {
-                let i = self.leaves.len();
+            let natural = self.leaves.iter().filter(|leaf| leaf.mark_id.is_none());
+            let count = natural.clone().count();
+            let spare = natural.filter(|leaf| !leaf.nestled).count();
+            let grows = spare < 8 && count < NATURAL_LEAF_LIMIT;
+            if grows {
+                let i = count;
                 let mut at = TERRAIN.leaves[i % TERRAIN.leaves.len()];
                 at[0] += (i as f64 * 2.4).cos() * 0.026;
                 at[1] += (i as f64 * 2.4).sin() * 0.021;
                 let at = ground(at);
                 let source = [at[0].max(0.61), 0.30 + (i % 4) as f64 * 0.031];
                 self.leaves.push(Leaf {
+                    mark_id: None,
                     at,
                     source,
                     target: at,
@@ -529,7 +565,7 @@ impl Valley {
                     nestled: false,
                 });
             }
-            self.next_leaf = (self.leaves.len() < 36).then_some(
+            self.next_leaf = (count + usize::from(grows) < NATURAL_LEAF_LIMIT).then_some(
                 now + if self.breeze_since.is_some() {
                     11_000
                 } else {

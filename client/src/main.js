@@ -1,6 +1,6 @@
 import { InkScene } from './scene.js';
 import { LETTERING } from './ink-landing.js';
-import { clamp, inWater, projectOnInk, terrain } from './terrain.js';
+import { clamp, inWater, projectOnInk } from './terrain.js';
 import motifTerms from './motifs.json';
 import './lettering-fonts.css';
 import './style.css';
@@ -17,11 +17,15 @@ const formError = element('form-error');
 const submit = element('submit');
 const cancel = element('cancel');
 const toggle = element('toggle');
-const write = element('write');
+const dimensions = element('dimensions');
+const dimensionButtons = [...dimensions.querySelectorAll('button')];
+const chapter = element('chapter');
+const valleyNote = element('valley-note');
 const wake = element('wake');
-const studyTools = element('study-tools');
-const toolButtons = [...studyTools.querySelectorAll('[data-tool]')];
-const inkPathControl = element('ink-path-control');
+const studyToggle = element('study-toggle');
+const studyItems = element('study-items');
+const toolButtons = [...studyItems.querySelectorAll('[data-tool]')];
+const canvasControl = element('canvas-control');
 const markButtons = new Map();
 const wakeable = ['wind', 'water', 'rain'];
 const motifNames = {
@@ -34,11 +38,21 @@ let poll, feedbackTimer, noteTimer;
 let selectedMark, returnFocus;
 let lineMark, lineTimer;
 let composing = false;
-let activeTool = '';
-const toolHint = {
-  brush: '点纸面落字，字会留在墨线上。',
-  paperweight: '轻拨或划过墨线，听它回响。',
-  inkstone: '点墨阶让行者走过去，或按左右方向键。',
+let dimensionPress, skipToggleClick = false;
+const selectedTool = { line: '', scroll: 'brush' };
+const tools = {
+  line: {
+    brush: ['落字', '点纸面落字。'],
+    ink: ['试墨', '轻点宣纸，试一色墨。'],
+    paperweight: ['拨弦', '用镇纸轻拨墨线，沿线划过可以连弹。'],
+    inkstone: ['登阶', '点墨阶让行者走过去，或按左右方向键。'],
+  },
+  scroll: {
+    brush: ['题字', '点空白处题字，点意象改字。'],
+    ink: ['唤景', '点风、水或雨，唤它们再动起来。'],
+    paperweight: ['移卷', '横拖画面或按左右方向键移卷。'],
+    inkstone: ['拂风', '拖动拂风，轻点溪水或落叶。'],
+  },
 };
 
 function motifFor(text) {
@@ -69,7 +83,9 @@ async function request(event, signal) {
 function setBusy(value) {
   busy = value;
   const editing = !composer.hidden;
-  for (const button of [toggle, write, inkPathControl, ...toolButtons]) button.disabled = busy || editing || !state;
+  for (const button of [toggle, studyToggle, canvasControl, ...toolButtons, ...dimensionButtons]) {
+    button.disabled = busy || editing || !state;
+  }
   cancel.disabled = busy;
   submit.disabled = busy;
   wake.disabled = busy;
@@ -82,10 +98,13 @@ function announce(message) {
 
 function note(message) {
   clearTimeout(noteTimer);
-  element('chapter-note').textContent = message;
+  valleyNote.textContent = message;
+  valleyNote.hidden = false;
   announce(message);
-  noteTimer = setTimeout(() => { element('chapter-note').textContent = '轻点落字，拖动拂风。'; }, 6800);
+  noteTimer = setTimeout(() => { valleyNote.hidden = true; }, 3500);
 }
+
+chapter.addEventListener('animationend', () => { chapter.hidden = true; });
 
 function update(next, landing) {
   const previous = state;
@@ -94,15 +113,16 @@ function update(next, landing) {
   const scroll = next.dimension === 'scroll';
   if (previous?.dimension !== next.dimension) {
     world.dataset.view = next.dimension;
-    write.hidden = !scroll;
-    studyTools.hidden = scroll;
+    setStudyOpen(false);
+    setDimensionsOpen(false);
     element('intro').hidden = scroll;
-    syncLineTools();
-    element('chapter').hidden = !scroll;
-    element('toggle-label').textContent = scroll ? '归弦' : '展卷';
-    targets.hidden = !scroll;
+    chapter.hidden = !scroll;
+    valleyNote.hidden = true;
+    toggle.textContent = scroll ? '归弦' : '展卷';
+    for (const button of dimensionButtons) button.setAttribute('aria-current', String(button.dataset.dimension === next.dimension));
     hideLineWord();
     if (previous) closeComposer();
+    syncTools();
   }
   if (scroll) {
     next.marks.forEach((mark, index) => {
@@ -122,7 +142,7 @@ function update(next, landing) {
     });
     positionTargets();
   }
-  if (scroll && previous?.valley && next.valley) {
+  if (scroll && previous?.dimension === 'scroll' && previous.valley && next.valley) {
     if (!previous.valley.breeze_since && next.valley.breeze_since) note('枝梢舒展开了。风也开始替树拢叶。');
     else if (next.valley.flights.some((flight) => !previous.valley.flights.some((old) => old.starts === flight.starts))) {
       note('燕子衔起了花籽。');
@@ -182,6 +202,8 @@ async function dispatch(event, onSuccess, onError = (error) => showFeedback(erro
 
 function openComposer(x, y, mark = null) {
   if (!state || busy || !composer.hidden) return;
+  setStudyOpen(false);
+  setDimensionsOpen(false);
   const [u, v] = scene.normalized(x, y);
   anchor = { lineX: x / scene.width, point: [u, v] };
   pendingWrite = null;
@@ -206,7 +228,7 @@ function closeComposer(restoreFocus = false) {
   composing = false;
   setBusy(busy);
   if (restoreFocus) {
-    const fallback = state.dimension === 'line' ? inkPathControl : write;
+    const fallback = canvasControl.hidden ? studyToggle : canvasControl;
     const target = returnFocus instanceof HTMLButtonElement && !returnFocus.disabled && !returnFocus.closest('[hidden]')
       ? returnFocus : markButtons.get(selectedMark?.id) ?? fallback;
     target.focus({ preventScroll: true });
@@ -309,8 +331,11 @@ function positionLineWord() {
   lineWord.style.top = `${scene.lineClearance(left, left + width)}px`;
 }
 
-function positionLineOverlays() {
-  if (!inkPathControl.hidden) inkPathControl.style.top = `${scene.lineY(scene.width / 2)}px`;
+function positionOverlays() {
+  if (!canvasControl.hidden) {
+    const y = state.dimension === 'line' ? scene.lineY(scene.width / 2) : scene.height * .70;
+    canvasControl.style.top = `${y}px`;
+  }
   positionComposer();
   positionLineWord();
 }
@@ -383,62 +408,192 @@ composer.addEventListener('submit', (event) => {
 
 cancel.addEventListener('click', () => closeComposer(true));
 world.addEventListener('keydown', (event) => {
-  if (composing || event.isComposing || event.keyCode === 229 || event.key !== 'Escape' || busy || composer.hidden) return;
-  event.preventDefault();
-  closeComposer(true);
+  if (event.defaultPrevented || composing || event.isComposing || event.keyCode === 229 || event.key !== 'Escape' || busy) return;
+  if (!composer.hidden) {
+    event.preventDefault();
+    closeComposer(true);
+  } else if (!dimensions.hidden) {
+    event.preventDefault();
+    setDimensionsOpen(false);
+    toggle.focus();
+  } else if (!studyItems.hidden) {
+    event.preventDefault();
+    setStudyOpen(false);
+    studyToggle.focus();
+  }
 });
 window.visualViewport?.addEventListener('resize', positionComposer);
 window.visualViewport?.addEventListener('scroll', positionComposer);
 document.fonts.addEventListener('loadingdone', positionComposer);
-write.addEventListener('click', () => openComposer(scene.width * .51, scene.height * .70));
 
-function syncLineTools() {
-  const line = state.dimension === 'line';
-  world.dataset.tool = line ? activeTool : '';
-  for (const button of toolButtons) {
-    button.setAttribute('aria-pressed', String(button.dataset.tool === activeTool && line));
-  }
-  inkPathControl.hidden = !line || !activeTool;
-  inkPathControl.setAttribute('aria-label', activeTool === 'brush' ? '在墨线上落字' : activeTool === 'paperweight' ? '拨响墨弦' : '沿墨阶行走');
-  inkPathControl.setAttribute('aria-keyshortcuts', activeTool === 'inkstone' ? 'ArrowLeft ArrowRight' : 'Enter Space');
-  element('dimension').textContent = !line ? '二维 · 山谷' : activeTool === 'inkstone' ? '一维 · 墨阶' : '一维 · 墨线';
-  if (activeTool) element('line-hint').textContent = toolHint[activeTool];
-  scene.selectClimb(line && activeTool === 'inkstone');
-  if (line) positionLineOverlays();
+function setStudyOpen(open) {
+  if (studyItems.hidden === !open) return;
+  studyToggle.setAttribute('aria-expanded', String(open));
+  studyToggle.querySelector('span').textContent = open ? '收起四宝' : '文房四宝';
+  studyItems.hidden = !open;
 }
 
+function syncTools() {
+  const { dimension } = state;
+  const activeTool = selectedTool[dimension];
+  world.dataset.tool = activeTool;
+  for (const button of toolButtons) {
+    const tool = button.dataset.tool;
+    button.querySelector('small').textContent = tools[dimension][tool][0];
+    button.setAttribute('aria-pressed', String(tool === activeTool));
+  }
+  const line = dimension === 'line';
+  targets.hidden = line || activeTool !== 'brush';
+  const [label, hint] = tools[dimension][activeTool] ?? [];
+  canvasControl.hidden = !label;
+  canvasControl.setAttribute('aria-label', label ?? '');
+  const arrows = line ? activeTool === 'inkstone' : activeTool === 'paperweight';
+  canvasControl.setAttribute('aria-keyshortcuts', arrows ? 'ArrowLeft ArrowRight Enter Space' : 'Enter Space');
+  if (line && hint) element('line-hint').textContent = hint;
+  scene.selectClimb(line && activeTool === 'inkstone');
+  positionOverlays();
+}
+
+studyToggle.addEventListener('click', () => {
+  setDimensionsOpen(false);
+  setStudyOpen(studyItems.hidden);
+});
 for (const button of toolButtons) {
-  button.addEventListener('click', () => {
-    if (!state || busy || !composer.hidden || state.dimension !== 'line') return;
-    activeTool = button.dataset.tool;
-    syncLineTools();
-    announce(toolHint[activeTool]);
+  button.addEventListener('click', (event) => {
+    const { dimension } = state;
+    const tool = button.dataset.tool;
+    selectedTool[dimension] = tool;
+    syncTools();
+    positionTargets();
+    setStudyOpen(false);
+    const hint = tools[dimension][tool][1];
+    if (dimension === 'scroll') note(hint);
+    else announce(hint);
+    (event.detail === 0 ? canvasControl : studyToggle).focus({ preventScroll: true });
   });
 }
 
-inkPathControl.addEventListener('click', () => {
-  if (busy || !composer.hidden || state.dimension !== 'line') return;
+canvasControl.addEventListener('click', () => {
+  if (busy || !composer.hidden) return;
   const x = scene.width / 2;
-  if (activeTool === 'brush') openComposer(x, scene.lineY(x));
-  if (activeTool === 'paperweight') scene.pluck(.5);
-  if (activeTool === 'inkstone') scene.walkBy(1);
+  const line = state.dimension === 'line';
+  const tool = selectedTool[state.dimension];
+  if (tool === 'brush') openComposer(x, line ? scene.lineY(x) : scene.height * .70);
+  else if (line && tool === 'paperweight') scene.pluck(.5);
+  else if (line && tool === 'inkstone') scene.walkBy(1);
+  else if (!line && tool === 'paperweight') scene.pan(-scene.width * .22);
+  else if (line) scene.stampInk(x, scene.lineY(x) + 34);
+  else if (tool === 'ink') wakeScenery(state.marks.find((mark) => wakeable.includes(mark.motif)));
+  else {
+    const at = scene.normalized(x, scene.height * .70);
+    if (canTouchScenery(at)) touchScenery(at);
+  }
 });
 
 world.addEventListener('keydown', (event) => {
-  if (event.defaultPrevented || state?.dimension !== 'line' || activeTool !== 'inkstone' || !composer.hidden || busy
+  if (event.defaultPrevented || !state || !dimensions.hidden || !studyItems.hidden || !composer.hidden || busy
     || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-  event.preventDefault();
-  scene.walkBy(event.key === 'ArrowLeft' ? -1 : 1);
-});
-toggle.addEventListener('click', () => {
-  const unrolling = state.dimension === 'line';
-  dispatch({ type: unrolling ? 'unroll' : 'roll_up' }, () => announce(unrolling ? '画卷已展开。' : '画卷收成了一线。'));
+  const direction = event.key === 'ArrowLeft' ? -1 : 1;
+  if (state.dimension === 'line' && selectedTool.line === 'inkstone') {
+    event.preventDefault();
+    scene.walkBy(direction);
+  } else if (state.dimension === 'scroll' && selectedTool.scroll === 'paperweight') {
+    event.preventDefault();
+    scene.pan(-direction * scene.width * .22);
+  }
 });
 
-function view(u) {
-  scene.pan(scene.width * .5 - scene.screen([u, .5])[0]);
+function setDimensionsOpen(open) {
+  if (dimensions.hidden === !open) return;
+  dimensions.hidden = !open;
+  toggle.setAttribute('aria-expanded', String(open));
+  if (!open) for (const button of dimensionButtons) delete button.dataset.preview;
 }
+
+function switchDimension(dimension, focus = false) {
+  setDimensionsOpen(false);
+  if (dimension === state.dimension) {
+    if (focus) toggle.focus({ preventScroll: true });
+    return;
+  }
+  const unrolling = dimension === 'scroll';
+  const focusToggle = () => { if (focus) toggle.focus({ preventScroll: true }); };
+  dispatch({ type: unrolling ? 'unroll' : 'roll_up' }, () => {
+    announce(unrolling ? '画卷已展开。' : '画卷收成了一线。');
+    focusToggle();
+  }, (error) => {
+    showFeedback(error.message);
+    focusToggle();
+  });
+}
+
+toggle.addEventListener('click', (event) => {
+  if (skipToggleClick) {
+    skipToggleClick = false;
+    if (event.detail || event.pointerType) return;
+  }
+  setStudyOpen(false);
+  switchDimension(state.dimension === 'line' ? 'scroll' : 'line', event.detail === 0);
+});
+
+function previewDimension(clientX) {
+  const dx = clientX - dimensionPress.x;
+  const choice = dx < -28 ? 'line' : dx > 28 ? 'scroll' : '';
+  for (const button of dimensionButtons) button.dataset.preview = String(button.dataset.dimension === choice);
+  return choice;
+}
+
+toggle.addEventListener('pointerdown', (event) => {
+  if (!event.isPrimary || event.button !== 0 || toggle.disabled) return;
+  skipToggleClick = false;
+  setStudyOpen(false);
+  toggle.setPointerCapture(event.pointerId);
+  const press = { id: event.pointerId, x: event.clientX, y: event.clientY, held: false };
+  dimensionPress = press;
+  press.timer = setTimeout(() => {
+    press.held = true;
+    setDimensionsOpen(true);
+    previewDimension(press.x);
+  }, 390);
+});
+toggle.addEventListener('pointermove', (event) => {
+  if (dimensionPress?.id !== event.pointerId) return;
+  if (dimensionPress.held) previewDimension(event.clientX);
+  else if (Math.hypot(event.clientX - dimensionPress.x, event.clientY - dimensionPress.y) > 14) {
+    clearTimeout(dimensionPress.timer);
+    skipToggleClick = true;
+  }
+});
+toggle.addEventListener('pointerup', (event) => {
+  if (dimensionPress?.id !== event.pointerId) return;
+  clearTimeout(dimensionPress.timer);
+  if (dimensionPress.held) {
+    skipToggleClick = true;
+    const choice = previewDimension(event.clientX);
+    if (choice) switchDimension(choice);
+  }
+  dimensionPress = null;
+});
+toggle.addEventListener('lostpointercapture', () => {
+  if (!dimensionPress) return;
+  clearTimeout(dimensionPress.timer);
+  if (dimensionPress.held) setDimensionsOpen(false);
+  dimensionPress = null;
+});
+toggle.addEventListener('contextmenu', (event) => event.preventDefault());
+
+for (const button of dimensionButtons) {
+  button.addEventListener('click', (event) => switchDimension(button.dataset.dimension, event.detail === 0));
+}
+element('actions').addEventListener('keydown', (event) => {
+  const index = event.key === 'ArrowLeft' ? 0 : event.key === 'ArrowRight' ? 1 : -1;
+  if (index === -1 || toggle.disabled || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  event.preventDefault();
+  setStudyOpen(false);
+  setDimensionsOpen(true);
+  dimensionButtons[index].focus({ preventScroll: true });
+});
 
 wake.addEventListener('click', () => {
   if (busy || !selectedMark) return;
@@ -453,8 +608,19 @@ wake.addEventListener('click', () => {
   });
 });
 
-element('view-stream').addEventListener('click', () => view(.38));
-element('view-tree').addEventListener('click', () => view(terrain.root[0]));
+function wakeScenery(mark) {
+  if (mark && wakeable.includes(mark.motif)) {
+    dispatch({ type: 'wake', id: mark.id }, () => announce(`已唤${motifNames[mark.motif]}`));
+  }
+}
+
+function canTouchScenery(at) {
+  return inWater(at, state.valley?.rocks) || scene.leafAt(at);
+}
+
+function touchScenery([x, y]) {
+  dispatch({ type: 'touch', x, y }, null, () => {});
+}
 
 function local(event) {
   const rect = stage.getBoundingClientRect();
@@ -472,43 +638,59 @@ function pluckAt(x, y, lastNote) {
 
 stage.addEventListener('pointerdown', (event) => {
   if (!state || busy || event.button !== 0 || !event.isPrimary) return;
+  if (dimensionPress) return;
+  setStudyOpen(false);
+  setDimensionsOpen(false);
   const [x, y] = local(event);
-  pointer = { id: event.pointerId, x, y, at: scene.normalized(x, y), lastPluck: -1 };
+  pointer = { id: event.pointerId, x, y, at: scene.normalized(x, y), lastPluck: -1, lastX: x, moved: false };
   stage.setPointerCapture(event.pointerId);
-  if (state.dimension === 'line' && activeTool === 'paperweight') pointer.lastPluck = pluckAt(x, y, -1);
+  if (state.dimension === 'line' && selectedTool.line === 'paperweight') pointer.lastPluck = pluckAt(x, y, -1);
 });
 stage.addEventListener('pointermove', (event) => {
-  if (pointer?.id !== event.pointerId || state.dimension !== 'line' || busy) return;
+  if (pointer?.id !== event.pointerId || busy) return;
   const [x, y] = local(event);
-  if (activeTool === 'inkstone') {
-    scene.walkTo(x, y);
-    return;
+  if (Math.hypot(x - pointer.x, y - pointer.y) > 13) pointer.moved = true;
+  if (state.dimension === 'line') {
+    if (selectedTool.line === 'inkstone') scene.walkTo(x, y);
+    else if (selectedTool.line === 'paperweight') pointer.lastPluck = pluckAt(x, y, pointer.lastPluck);
+  } else if (selectedTool.scroll === 'paperweight' && pointer.moved && composer.hidden) {
+    scene.pan(x - pointer.lastX);
+    pointer.lastX = x;
   }
-  if (activeTool === 'paperweight') pointer.lastPluck = pluckAt(x, y, pointer.lastPluck);
 });
 stage.addEventListener('pointerup', (event) => {
   if (pointer?.id !== event.pointerId) return;
   const down = pointer;
   pointer = null;
   const [x, y] = local(event);
-  const moved = Math.hypot(x - down.x, y - down.y) > 13;
+  const moved = down.moved || Math.hypot(x - down.x, y - down.y) > 13;
   if (state.dimension === 'line') {
-    if (activeTool === 'brush' && !moved) openComposer(down.x, down.y);
-    if (activeTool === 'inkstone') scene.walkTo(x, y);
+    if (selectedTool.line === 'brush' && !moved) openComposer(down.x, down.y);
+    else if (selectedTool.line === 'ink' && !moved) scene.stampInk(x, y);
+    else if (selectedTool.line === 'inkstone') scene.walkTo(x, y);
     return;
   }
   const [u, v] = down.at;
   if (moved) {
-    dispatch({ type: 'stir', x: u, y: v, to: scene.normalized(x, y) });
+    if (selectedTool.scroll === 'brush' || selectedTool.scroll === 'inkstone') {
+      dispatch({ type: 'stir', x: u, y: v, to: scene.normalized(x, y) });
+    }
     return;
   }
   if (!composer.hidden) return;
+  if (selectedTool.scroll === 'paperweight') return;
+  if (selectedTool.scroll === 'inkstone') {
+    if (canTouchScenery(down.at)) touchScenery(down.at);
+    return;
+  }
   const mark = scene.markAt(down.x, down.y);
+  if (selectedTool.scroll === 'ink') {
+    wakeScenery(mark);
+    return;
+  }
   const [atX, atY] = mark ? scene.markScreen(mark) : [down.x, down.y];
   openComposer(atX, atY, mark);
-  if (!mark && (inWater(down.at, state.valley?.rocks) || scene.leafAt(down.at))) {
-    dispatch({ type: 'touch', x: u, y: v }, null, () => {});
-  }
+  if (!mark && canTouchScenery(down.at)) touchScenery(down.at);
 });
 stage.addEventListener('pointercancel', () => { pointer = null; });
 stage.addEventListener('wheel', (event) => {
@@ -524,12 +706,11 @@ async function start() {
     const next = await request();
     scene ??= await InkScene.mount(stage);
     const resize = () => {
-      element('view-controls').hidden = scene.cover.min > -24;
       positionTargets();
-      positionLineOverlays();
+      positionOverlays();
     };
     scene.onResize = resize;
-    scene.onLineChange = positionLineOverlays;
+    scene.onLineChange = positionOverlays;
     resize();
     update(next);
   } catch {

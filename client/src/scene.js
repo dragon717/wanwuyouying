@@ -140,6 +140,7 @@ export class InkScene {
     this.tread.needsUpdate = true;
     this.steps = [];
     this.climber = this.sprite('climber', 23);
+    this.inkSample = this.sprite('ink', 5);
     this.grade = 0;
     this.climbing = false;
     this.walk = { along: 0, goal: 0, facing: 1 };
@@ -232,6 +233,15 @@ export class InkScene {
     return inkHeightAt(this.path, x);
   }
 
+  movingLineY(x) {
+    const y = this.lineY(x);
+    if (!this.line.visible) return y;
+    const { position, material } = this.line;
+    // Screen y grows down while the sprite rotates in world space.
+    const swing = this.height - position.y - this.height * LINE_Y - (x - position.x) * Math.tan(material.rotation);
+    return y + (1 - this.grade) * swing;
+  }
+
   lineClearance(left, right) {
     const top = this.path.reduce((y, [x, level]) => x >= left && x <= right ? Math.min(y, level) : y, this.lineY(left));
     return top - 13;
@@ -257,6 +267,10 @@ export class InkScene {
     this.walk.goal = clamp(this.walk.goal + direction * Math.max(25, this.width * .035), total * .027, total * .973);
   }
 
+  stampInk(x, y) {
+    this.inkTouch = { at: [x / this.width, y / this.height], time: performance.now() };
+  }
+
   drawInkLine(time, dt, opening, reduced) {
     const fade = 1 - opening;
     const target = Number(this.climbing && this.target === 0);
@@ -271,10 +285,19 @@ export class InkScene {
       if (this.target === 0) this.onLineChange?.();
     }
 
-    const age = this.plucked ? (time - this.plucked) / 1000 : 1;
+    const age = this.plucked != null ? Math.max(0, time - this.plucked) / 1000 : 1;
     const swing = reduced ? 0 : Math.sin(age * 27) * Math.max(0, 1 - age * 2);
-    this.place(this.line, 'line', 0, this.width / 2, this.height * LINE_Y + 3 * swing,
+    this.place(this.line, 'line', 0, this.width / 2, this.height * LINE_Y + 4 * swing,
       this.width * 1.04, fade * (1 - grade), swing * .002, false, clamp(540 / this.width, .32, 1.13));
+    this.inkSample.visible = false;
+    if (this.inkTouch) {
+      const { at: [x, y], time: start } = this.inkTouch;
+      const progress = clamp((time - start) / 950);
+      this.place(this.inkSample, 'ink', reduced ? 3 : Math.min(3, Math.floor(progress * 7)),
+        x * this.width, y * this.height, reduced ? 44 : mix(23, 54, ease(progress)),
+        fade * .83 * (1 - ease(clamp((progress - .53) / .47))));
+      if (progress === 1 || this.target === 1) this.inkTouch = null;
+    }
     if (!grade || fade <= .012) {
       for (const sprite of this.steps) sprite.visible = false;
       this.climber.visible = false;
@@ -580,7 +603,7 @@ export class InkScene {
     const [endX, endY] = mark.motif === 'leaf' ? this.markScreen(mark) : [px, py];
     const lineX = (mark.line_x ?? mark.x) * this.width;
     const x = mix(lineX, endX, opening);
-    const y = mix(this.lineY(lineX), endY, opening);
+    const y = mix(this.movingLineY(lineX), endY, opening);
     this.place(actor.dot, 'dot', 0, x, y, mix(16 + 7 * ink, 11, opening), ink * (1 - ease(clamp(opening / .32))));
     actor.sprite.visible = false;
     if (mark.awakened == null || reveal <= .001 || !this.state.valley) return;

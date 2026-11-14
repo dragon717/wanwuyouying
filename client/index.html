@@ -16,42 +16,49 @@
 
       <header class="masthead">
         <div class="wordmark"><span class="seal" aria-hidden="true">應</span><span>万物有应</span></div>
-        <p id="dimension" class="paper-pill">一维 · 一线</p>
       </header>
 
       <section id="intro" aria-labelledby="intro-title">
         <h1 id="intro-title">落字成景</h1>
-        <p id="line-hint">点右下角的笔，再在纸上落字。</p>
+        <p id="line-hint">打开右下角的文房四宝，取笔落字。</p>
       </section>
 
-      <section id="chapter" class="paper-card" aria-labelledby="chapter-title" hidden>
-        <h2 id="chapter-title">栖风谷</h2>
-        <p id="chapter-note">轻点落字，拖动拂风。</p>
-        <div id="view-controls" role="group" aria-label="移动画卷视野" hidden>
-          <button id="view-stream" class="paper-pill" type="button">望溪</button>
-          <button id="view-tree" class="paper-pill" type="button">望树</button>
+      <h2 id="chapter" hidden>栖风谷</h2>
+      <p id="valley-note" hidden></p>
+
+      <nav id="actions" aria-label="切换维度">
+        <button id="toggle" type="button" disabled aria-expanded="false" aria-controls="dimensions" aria-describedby="dimension-gesture">展卷</button>
+        <span id="dimension-gesture" class="visually-hidden">轻点切换。长按后向左选一维，向右选二维。也可以用方向键选择。</span>
+        <div id="dimensions" role="group" aria-label="选择维度" hidden>
+          <button data-dimension="line" type="button">一维</button>
+          <button data-dimension="scroll" type="button">二维</button>
         </div>
-      </section>
-
-      <nav id="actions" aria-label="画卷操作">
-        <button id="write" class="paper-pill" type="button" hidden disabled>落一字</button>
-        <button id="toggle" class="ink-pill" type="button" disabled><span id="toggle-label">展卷</span></button>
       </nav>
       <div id="study-tools" role="group" aria-label="文房工具">
-        <button class="study-tool" data-tool="brush" aria-label="笔 · 落字" aria-pressed="false" type="button" disabled>
-          <img src="/art/study-brush.webp" alt="">
-          <span>笔 <small>落字</small></span>
+        <button id="study-toggle" aria-expanded="false" aria-controls="study-items" type="button" disabled>
+          <img src="/art/study-set.webp" alt="">
+          <span>文房四宝</span>
         </button>
-        <button class="study-tool" data-tool="paperweight" aria-label="镇纸 · 拨弦" aria-pressed="false" type="button" disabled>
-          <img src="/art/study-paperweight.webp" alt="">
-          <span>镇纸 <small>拨弦</small></span>
-        </button>
-        <button class="study-tool" data-tool="inkstone" aria-label="砚 · 登阶" aria-pressed="false" type="button" disabled>
-          <img src="/art/study-inkstone.webp" alt="">
-          <span>砚 <small>登阶</small></span>
-        </button>
+        <div id="study-items" role="group" aria-label="笔墨纸砚" hidden>
+          <button class="study-tool" data-tool="brush" aria-pressed="false" type="button" disabled>
+            <img src="/art/study-brush.webp" alt="">
+            <span>笔 <small>落字</small></span>
+          </button>
+          <button class="study-tool" data-tool="ink" aria-pressed="false" type="button" disabled>
+            <img src="/art/study-ink.webp" alt="">
+            <span>墨 <small>试墨</small></span>
+          </button>
+          <button class="study-tool" data-tool="paperweight" aria-pressed="false" type="button" disabled>
+            <img src="/art/study-paper.webp" alt="">
+            <span>纸 <small>拨弦</small></span>
+          </button>
+          <button class="study-tool" data-tool="inkstone" aria-pressed="false" type="button" disabled>
+            <img src="/art/study-inkstone.webp" alt="">
+            <span>砚 <small>登阶</small></span>
+          </button>
+        </div>
       </div>
-      <button id="ink-path-control" class="mark-target" type="button" hidden></button>
+      <button id="canvas-control" class="mark-target" type="button" hidden></button>
       <p id="feedback" class="paper-pill" role="status" hidden></p>
       <p id="announcement" class="visually-hidden" role="status"></p>
       <button id="reload" class="ink-pill" type="button" hidden>重新连接</button>

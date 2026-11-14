@@ -144,7 +144,7 @@ export class InkLanding {
     const w = this.canvas.width * scale;
     const h = this.canvas.height * scale;
     const x = this.fromLine ? mix((this.mark.line_x ?? this.mark.x) * view.width, px, opening) : px;
-    const y = this.fromLine ? mix(view.lineY((this.mark.line_x ?? this.mark.x) * view.width), py, opening) : py;
+    const y = this.fromLine ? mix(view.movingLineY((this.mark.line_x ?? this.mark.x) * view.width), py, opening) : py;
     const u = this.uniforms;
     u.phase.value = phase;
     u.gain.value = this.fromLine ? clamp(opening * 2.4) : 1;

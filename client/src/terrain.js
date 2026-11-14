@@ -1,4 +1,4 @@
-import terrain from '../public/valley.json';
+import terrain from '../public/valley.json' with { type: 'json' };
 
 export { terrain };
 export const LINE_Y = .53;
@@ -6,6 +6,60 @@ export const clamp = (value, low = 0, high = 1) => Math.min(high, Math.max(low, 
 export const mix = (a, b, t) => a + (b - a) * t;
 export const ease = (t) => t * t * (3 - 2 * t);
 export const distance = ([x, y], [u, v]) => Math.hypot((x - u) * 1.5, y - v);
+
+export function inkPath(width, height, climb) {
+  const base = height * LINE_Y;
+  const rise = Math.min(height * .032, width * .037, 34) * climb;
+  const points = [[-width * .02, base + rise]];
+  for (let step = 1; step <= 6; step++) {
+    const x = width * (.17 + (step - 1) * .134);
+    points.push([x, base + (2 - step) * rise], [x, base + (1 - step) * rise]);
+  }
+  points.push([width * 1.02, base - 5 * rise]);
+  return points;
+}
+
+export function inkHeightAt(path, x) {
+  let y = path[0][1];
+  for (const [edge, level] of path) {
+    if (edge > x) break;
+    y = level;
+  }
+  return y;
+}
+
+export function pointOnInk(path, distanceAlong) {
+  for (let i = 1; i < path.length; i++) {
+    const [x, y] = path[i - 1];
+    const [endX, endY] = path[i];
+    const length = Math.hypot(endX - x, endY - y);
+    if (length > 0 && distanceAlong <= length) {
+      return [mix(x, endX, distanceAlong / length), mix(y, endY, distanceAlong / length)];
+    }
+    distanceAlong -= length;
+  }
+  return path.at(-1);
+}
+
+export function projectOnInk(path, x, y) {
+  let nearest = { gap: Infinity, along: 0, x: path[0][0], y: path[0][1] };
+  let along = 0;
+  for (let i = 1; i < path.length; i++) {
+    const [sx, sy] = path[i - 1];
+    const [ex, ey] = path[i];
+    const dx = ex - sx;
+    const dy = ey - sy;
+    const length = Math.hypot(dx, dy);
+    if (!length) continue;
+    const fraction = clamp(((x - sx) * dx + (y - sy) * dy) / (length * length));
+    const atX = sx + dx * fraction;
+    const atY = sy + dy * fraction;
+    const gap = Math.hypot(x - atX, y - atY);
+    if (gap < nearest.gap) nearest = { gap, along: along + length * fraction, x: atX, y: atY };
+    along += length;
+  }
+  return nearest;
+}
 
 export function coverFor(width, height) {
   const w = Math.max(width, height * 1.5);

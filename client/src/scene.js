@@ -2,11 +2,14 @@ import {
   Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial,
   Sprite, SpriteMaterial, SRGBColorSpace, TextureLoader, WebGLRenderer,
 } from 'three';
-import { LINE_Y, clamp, coverFor, distance, ease, fishPoint, ground, inWater, leafPoint, mix, riverPoint, terrain } from './terrain.js';
+import {
+  LINE_Y, clamp, coverFor, distance, ease, fishPoint, ground, inkHeightAt, inkPath,
+  inWater, leafPoint, mix, pointOnInk, projectOnInk, riverPoint, terrain,
+} from './terrain.js';
 import { InkLanding, LANDING_MS } from './ink-landing.js';
 
 const STILL = ['valley', 'valley-before', 'line', 'dot', 'sprig'];
-const CELLS = { bird: 6, fish: 6, wind: 4, water: 4, flower: 6, leaf: 4, rain: 4, moon: 4, mountain: 4, ink: 4, bank: 3, droplets: 4 };
+const CELLS = { bird: 6, fish: 6, wind: 4, water: 4, flower: 6, leaf: 4, rain: 4, moon: 4, mountain: 4, ink: 4, bank: 3, droplets: 4, climber: 4 };
 const SPRITE_MOTIFS = ['bird', 'fish', 'moon', 'ink'];
 const MOTIF_CELS = {
   wind: ['gusts', 'starts', 'at'],
@@ -131,6 +134,15 @@ export class InkScene {
     this.scene.add(this.valley);
 
     this.line = this.sprite('line', 2);
+    this.tread = this.art.line[0].clone();
+    this.tread.repeat.x = .76;
+    this.tread.offset.x = .12;
+    this.tread.needsUpdate = true;
+    this.steps = [];
+    this.climber = this.sprite('climber', 23);
+    this.grade = 0;
+    this.climbing = false;
+    this.walk = { along: 0, goal: 0, facing: 1 };
     this.actors = new Map();
     this.cels = new Map();
     this.landings = new Map();
@@ -165,6 +177,7 @@ export class InkScene {
 
   resize() {
     const { width, height } = this.host.getBoundingClientRect();
+    const oldLength = this.inkLength();
     this.width = Math.max(width, 1);
     this.height = Math.max(height, 1);
     this.cover = coverFor(this.width, this.height);
@@ -172,6 +185,12 @@ export class InkScene {
     this.camera.top = this.height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(this.width, this.height, false);
+    this.path = inkPath(this.width, this.height, ease(this.grade));
+    if (oldLength) {
+      const scale = this.inkLength() / oldLength;
+      this.walk.along *= scale;
+      this.walk.goal *= scale;
+    }
     this.reframe();
   }
 
@@ -200,6 +219,90 @@ export class InkScene {
 
   now(time = performance.now()) {
     return this.clock + time - this.received;
+  }
+
+  inkLength() {
+    if (!this.path) return 0;
+    const [left, bottom] = this.path[0];
+    const [right, top] = this.path.at(-1);
+    return right - left + bottom - top;
+  }
+
+  lineY(x) {
+    return inkHeightAt(this.path, x);
+  }
+
+  lineClearance(left, right) {
+    const top = this.path.reduce((y, [x, level]) => x >= left && x <= right ? Math.min(y, level) : y, this.lineY(left));
+    return top - 13;
+  }
+
+  selectClimb(selected) {
+    this.climbing = selected;
+    if (selected && !this.walk.along && !this.walk.goal) {
+      this.walk.along = this.walk.goal = this.inkLength() * .075;
+    }
+    this.draw(performance.now());
+  }
+
+  walkTo(x, y) {
+    const hit = projectOnInk(this.path, x, y);
+    if (hit.gap > 34) return;
+    const total = this.inkLength();
+    this.walk.goal = clamp(hit.along, total * .027, total * .973);
+  }
+
+  walkBy(direction) {
+    const total = this.inkLength();
+    this.walk.goal = clamp(this.walk.goal + direction * Math.max(25, this.width * .035), total * .027, total * .973);
+  }
+
+  drawInkLine(time, dt, opening, reduced) {
+    const fade = 1 - opening;
+    const target = Number(this.climbing && this.target === 0);
+    const grade = reduced ? target : this.grade + clamp(target - this.grade, -dt / 490, dt / 490);
+    if (grade !== this.grade) {
+      const oldLength = this.inkLength();
+      this.grade = grade;
+      this.path = inkPath(this.width, this.height, ease(grade));
+      const scale = this.inkLength() / oldLength;
+      this.walk.along *= scale;
+      this.walk.goal *= scale;
+      if (this.target === 0) this.onLineChange?.();
+    }
+
+    const age = this.plucked ? (time - this.plucked) / 1000 : 1;
+    const swing = reduced ? 0 : Math.sin(age * 27) * Math.max(0, 1 - age * 2);
+    this.place(this.line, 'line', 0, this.width / 2, this.height * LINE_Y + 3 * swing,
+      this.width * 1.04, fade * (1 - grade), swing * .002, false, clamp(540 / this.width, .32, 1.13));
+    if (!grade || fade <= .012) {
+      for (const sprite of this.steps) sprite.visible = false;
+      this.climber.visible = false;
+      return;
+    }
+
+    for (let i = 1; i < this.path.length; i++) {
+      const [x, y] = this.path[i - 1];
+      const [endX, endY] = this.path[i];
+      const length = Math.hypot(endX - x, endY - y);
+      const riser = x === endX;
+      const sprite = (this.steps[i - 1] ??= this.sprite('line', 2));
+      const width = length + (riser ? 3 : 1);
+      this.place(sprite, 'line', 0, (x + endX) / 2, (y + endY) / 2, width,
+        fade * grade, riser ? Math.PI / 2 : 0, false, (riser ? 110 : 185) / width);
+      sprite.material.map = this.tread;
+    }
+
+    const remaining = this.walk.goal - this.walk.along;
+    const moving = Math.abs(remaining) > .7;
+    if (moving) this.walk.facing = Math.sign(remaining);
+    const stride = dt * clamp(this.width * .00023, .13, .35);
+    this.walk.along += reduced ? remaining : clamp(remaining, -stride, stride);
+    const [x, y] = pointOnInk(this.path, this.walk.along);
+    const size = clamp(this.width * .039, 29, 58);
+    const frame = moving && !reduced ? 1 + (Math.floor(time / 135) % 3) : 0;
+    this.place(this.climber, 'climber', frame, x, y - size * .668, size,
+      fade * grade, 0, this.walk.facing < 0);
   }
 
   leafAt(at) {
@@ -364,10 +467,7 @@ export class InkScene {
     const night = moon ? .70 + .30 * Math.cos(TAU * Math.max(0, clock - moon.awakened) / 48_000) : 0;
     uniform.moonlight.value = moon ? night * .84 * ease(clamp((clock - moon.awakened) / 2200)) : 0;
 
-    const age = this.plucked ? (time - this.plucked) / 1000 : 1;
-    const swing = reduced ? 0 : Math.sin(age * 27) * Math.max(0, 1 - age * 2);
-    this.place(this.line, 'line', 0, this.width / 2, this.height * LINE_Y + 3 * swing,
-      this.width * 1.04, 1 - opening, swing * .002, false, clamp(540 / this.width, .32, 1.13));
+    this.drawInkLine(time, dt, opening, reduced);
     for (const sprite of this.cels.values()) sprite.visible = false;
     const reveal = clamp((opening - .28) / .72);
     if (valley && reveal > .001) this.drawValley(valley, clock, reveal, reduced);
@@ -478,8 +578,9 @@ export class InkScene {
     const ink = reduced ? 1 : ease(clamp((time - actor.entered) / 550));
     const [px, py] = this.screen([mark.x, mark.y]);
     const [endX, endY] = mark.motif === 'leaf' ? this.markScreen(mark) : [px, py];
-    const x = mix((mark.line_x ?? mark.x) * this.width, endX, opening);
-    const y = mix(this.height * LINE_Y, endY, opening);
+    const lineX = (mark.line_x ?? mark.x) * this.width;
+    const x = mix(lineX, endX, opening);
+    const y = mix(this.lineY(lineX), endY, opening);
     this.place(actor.dot, 'dot', 0, x, y, mix(16 + 7 * ink, 11, opening), ink * (1 - ease(clamp(opening / .32))));
     actor.sprite.visible = false;
     if (mark.awakened == null || reveal <= .001 || !this.state.valley) return;

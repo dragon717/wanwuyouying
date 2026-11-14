@@ -21,15 +21,8 @@
 
       <section id="intro" aria-labelledby="intro-title">
         <h1 id="intro-title">落字成景</h1>
-        <p>轻点纸面落字，展卷后看它成景。</p>
+        <p id="line-hint">点右下角的笔，再在纸上落字。</p>
       </section>
-
-      <div id="examples" role="group" aria-label="试写">
-        <button class="paper-pill" type="button" data-word="风">风</button>
-        <button class="paper-pill" type="button" data-word="水">水</button>
-        <button class="paper-pill" type="button" data-word="花">花</button>
-        <button class="paper-pill" type="button" data-word="月">月</button>
-      </div>
 
       <section id="chapter" class="paper-card" aria-labelledby="chapter-title" hidden>
         <h2 id="chapter-title">栖风谷</h2>
@@ -41,10 +34,24 @@
       </section>
 
       <nav id="actions" aria-label="画卷操作">
-        <button id="write" class="paper-pill" type="button" disabled>落一字</button>
+        <button id="write" class="paper-pill" type="button" hidden disabled>落一字</button>
         <button id="toggle" class="ink-pill" type="button" disabled><span id="toggle-label">展卷</span></button>
       </nav>
-      <p id="gesture" aria-hidden="true">也可横拨墨线，听一声回响。</p>
+      <div id="study-tools" role="group" aria-label="文房工具">
+        <button class="study-tool" data-tool="brush" aria-label="笔 · 落字" aria-pressed="false" type="button" disabled>
+          <img src="/art/study-brush.webp" alt="">
+          <span>笔 <small>落字</small></span>
+        </button>
+        <button class="study-tool" data-tool="paperweight" aria-label="镇纸 · 拨弦" aria-pressed="false" type="button" disabled>
+          <img src="/art/study-paperweight.webp" alt="">
+          <span>镇纸 <small>拨弦</small></span>
+        </button>
+        <button class="study-tool" data-tool="inkstone" aria-label="砚 · 登阶" aria-pressed="false" type="button" disabled>
+          <img src="/art/study-inkstone.webp" alt="">
+          <span>砚 <small>登阶</small></span>
+        </button>
+      </div>
+      <button id="ink-path-control" class="mark-target" type="button" hidden></button>
       <p id="feedback" class="paper-pill" role="status" hidden></p>
       <p id="announcement" class="visually-hidden" role="status"></p>
       <button id="reload" class="ink-pill" type="button" hidden>重新连接</button>

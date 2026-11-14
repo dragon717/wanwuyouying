@@ -251,16 +251,6 @@ button:disabled:not(#submit) { opacity: .66; }
   text-shadow: 0 0 2px #fff9e7, 0 0 5px #f7e9cd, 0 1px 2px #f7e9cd;
 }
 
-#composer[data-motif="wind"] { --letter-face: "Zhi Mang Xing"; --letter-ink: #315447; }
-#composer[data-motif="water"] { --letter-face: "Long Cang"; --letter-ink: #1b4c48; }
-#composer[data-motif="flower"] { --letter-face: "Slide Chunfeng"; --letter-ink: #773b43; }
-#composer[data-motif="leaf"] { --letter-face: "Slide Qiuhong"; --letter-ink: #5e4826; }
-#composer[data-motif="bird"] { --letter-face: "Liu Jian Mao Cao"; --letter-ink: #253b46; }
-#composer[data-motif="moon"] { --letter-face: "Slide Youran"; --letter-ink: #343e58; }
-#composer[data-motif="rain"] { --letter-face: "BaoCanMou HuiTing"; --letter-ink: #394b55; }
-#composer[data-motif="mountain"] { --letter-face: "Ma Shan Zheng"; --letter-ink: #263b32; }
-#composer[data-motif="fish"] { --letter-face: "Slide Xiaxing"; --letter-ink: #673f33; }
-
 #world[data-view="line"] .lettering {
   color: #203b35;
   font-family: "Fusion Pixel SC", "Wanwu Moon Lettering", monospace;

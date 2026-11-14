@@ -1,4 +1,5 @@
 import { InkScene } from './scene.js';
+import { LETTERING } from './ink-landing.js';
 import { LINE_Y, clamp, inWater, terrain } from './terrain.js';
 import motifTerms from './motifs.json';
 import './lettering-fonts.css';
@@ -205,7 +206,10 @@ function closeComposer(restoreFocus = false) {
 function updateLettering() {
   const text = word.value.trim();
   const original = text === selectedMark?.text;
-  composer.dataset.motif = original ? selectedMark.motif : motifFor(text);
+  const motif = original ? selectedMark.motif : motifFor(text);
+  const [family, color] = LETTERING[motif] ?? LETTERING.ink;
+  composer.style.setProperty('--letter-face', `"${family}"`);
+  composer.style.setProperty('--letter-ink', color);
   wake.hidden = !original || !wakeable.includes(selectedMark.motif);
   formError.hidden = true;
   positionComposer();

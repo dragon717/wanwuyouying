@@ -3,10 +3,19 @@ import {
   Sprite, SpriteMaterial, SRGBColorSpace, TextureLoader, WebGLRenderer,
 } from 'three';
 import { LINE_Y, clamp, coverFor, distance, ease, fishPoint, inWater, leafPoint, mix, riverPoint, terrain } from './terrain.js';
+import { InkLanding, LANDING_MS } from './ink-landing.js';
 
 const STILL = ['valley', 'valley-before', 'line', 'dot', 'sprig'];
 const CELLS = { bird: 6, fish: 6, wind: 4, water: 4, flower: 6, leaf: 4, rain: 4, moon: 4, mountain: 4, ink: 4, bank: 3, droplets: 4 };
 const SPRITE_MOTIFS = ['bird', 'fish', 'moon', 'ink'];
+const LANDING_CELS = {
+  wind: ['gusts', 'starts', 'at'],
+  water: ['ripples', 'starts', 'at'],
+  flower: ['plants', 'planted', 'at'],
+  leaf: ['leaves', 'moves', 'source'],
+  rain: ['showers', 'starts', 'at'],
+  mountain: ['rocks', 'since', 'at'],
+};
 const CROWN = [[.474, .330], [.594, .247], [.641, .116], [.791, .210], [.894, .164]];
 const TAU = Math.PI * 2;
 const PATROL_MS = 13_500;
@@ -120,6 +129,7 @@ export class InkScene {
     this.line = this.sprite('line', 2);
     this.actors = new Map();
     this.cels = new Map();
+    this.landings = new Map();
     this.progress = 0;
     this.target = 0;
     this.state = null;
@@ -208,6 +218,7 @@ export class InkScene {
 
   setState(state) {
     const time = performance.now();
+    const prior = this.state;
     this.target = state.dimension === 'scroll' ? 1 : 0;
     if (!this.state || this.reduced.matches) {
       this.progress = this.target;
@@ -223,6 +234,23 @@ export class InkScene {
         sprite: this.sprite('ink', 7),
         entered: time,
       });
+    }
+    if (prior && !this.reduced.matches && this.target === 1) {
+      const oldMarks = new Map(prior.marks.map((mark) => [mark.id, mark]));
+      for (const mark of state.marks) {
+        const old = oldMarks.get(mark.id);
+        if (mark.awakened == null || (old?.text === mark.text && old.awakened === mark.awakened)) continue;
+        // shortcut: only animate the last six drops at once, batch the textures for denser openings.
+        if (this.landings.size >= 6 && !this.landings.has(mark.id)) {
+          const [oldId, landing] = this.landings.entries().next().value;
+          landing.dispose();
+          this.landings.delete(oldId);
+        }
+        this.landings.get(mark.id)?.dispose();
+        const fromLine = prior.dimension === 'line';
+        this.landings.set(mark.id, new InkLanding(this.scene, mark, this.art.ink[2],
+          time + (fromLine ? 140 : 0), fromLine));
+      }
     }
     this.draw(time);
   }
@@ -290,7 +318,36 @@ export class InkScene {
     const reveal = clamp((opening - .28) / .72);
     if (valley && reveal > .001) this.drawValley(valley, clock, reveal, reduced);
     for (const [i, mark] of (this.state?.marks ?? []).entries()) this.drawMark(mark, i, time, clock, opening, reveal, reduced);
+    this.drawLandings(time, opening, valley);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  drawLandings(time, opening, valley) {
+    for (const [id, landing] of this.landings) {
+      if (this.reduced.matches || this.target === 0 || time - landing.started >= LANDING_MS) {
+        landing.dispose();
+        this.landings.delete(id);
+        continue;
+      }
+      // The transition samples the real sequence frame at its current world position.
+      const actor = this.actors.get(id);
+      let sprite = actor.sprite.visible ? actor.sprite : null;
+      const { mark } = landing;
+      const entry = LANDING_CELS[mark.motif];
+      if (entry && valley) {
+        const [group, timestamp, place] = entry;
+        let nearest = Infinity;
+        valley[group].forEach((item, i) => {
+          if (item[timestamp] !== mark.awakened || item.wild) return;
+          const cel = this.cels.get(mark.motif + '/' + i);
+          const gap = distance(item[place], [mark.x, mark.y]);
+          if (!cel?.visible || gap > nearest) return;
+          nearest = gap;
+          sprite = cel;
+        });
+      }
+      landing.draw(this, sprite ?? actor.dot, time, opening);
+    }
   }
 
   drawValley(valley, now, alpha, reduced) {

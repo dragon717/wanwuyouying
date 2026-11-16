@@ -3,7 +3,7 @@ import {
   Sprite, SpriteMaterial, SRGBColorSpace, TextureLoader, WebGLRenderer,
 } from 'three';
 import {
-  LINE_Y, clamp, coverFor, distance, ease, fishPoint, ground, inkHeightAt, inkPath,
+  LINE_Y, clamp, coverFor, distance, ease, fishPoint, ground, gustPoint, inkHeightAt, inkPath,
   inWater, leafPoint, mix, pointOnInk, projectOnInk, riverPoint, terrain,
 } from './terrain.js';
 import { InkLanding, LANDING_MS } from './ink-landing.js';
@@ -427,7 +427,7 @@ export class InkScene {
         }
         this.landings.get(mark.id)?.dispose();
         const fromLine = prior.dimension === 'line';
-        const landing = new InkLanding(this.scene, mark, this.art.ink[2], time + (fromLine ? 140 : 0), fromLine);
+        const landing = new InkLanding(this.scene, mark, time + (fromLine ? 140 : 0), fromLine);
         if (edited?.id === mark.id) landing.origin = edited.point;
         this.landings.set(mark.id, landing);
       }
@@ -562,8 +562,7 @@ export class InkScene {
       const t = clamp((now - gust.starts) / (gust.until - gust.starts));
       if (t === 1) continue;
       const angle = Math.atan2(gust.at[1] - gust.to[1], (gust.to[0] - gust.at[0]) * 1.5);
-      const at = [mix(gust.at[0], gust.to[0], t) + (gust.at[0] === gust.to[0] ? .06 * t : 0),
-        mix(gust.at[1], gust.to[1], t) - Math.sin(t * Math.PI) * .042];
+      const at = gustPoint(gust, t);
       const strength = reduced ? (t < .75 ? .48 : 0) : Math.sin(t * Math.PI) * .83;
       this.paint('wind', i, reduced ? 2 : Math.floor(t * 8) % 4, at, width * .206, alpha * strength, 16, angle);
     }

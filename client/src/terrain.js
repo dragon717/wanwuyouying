@@ -87,6 +87,32 @@ export function inWater([x, y], rocks = []) {
     && !rocks.some(({ at, in_water }) => in_water && distance(at, [x, y]) < .035);
 }
 
+export function gustPoint({ at, to }, t) {
+  return [mix(at[0], to[0], t) + (at[0] === to[0] ? .06 * t : 0),
+    mix(at[1], to[1], t) - Math.sin(t * Math.PI) * .042];
+}
+
+export function inkCurrent(at, valley, now) {
+  let x = 0, y = 0;
+  if (inWater(at, valley?.rocks)) {
+    const dy = at[1];
+    x = clamp((riverPoint(dy + .016)[0] - riverPoint(dy - .016)[0]) * 25, -.85, .85);
+    y = .72;
+  }
+  for (const gust of valley?.gusts ?? []) {
+    const t = (now - gust.starts) / (gust.until - gust.starts);
+    if (!(t > 0 && t < 1)) continue;
+    const near = 1 - ease(clamp(distance(at, gustPoint(gust, t)) / .18));
+    const force = near * ease(clamp(t / .055)) * (1 - ease(clamp((t - .68) / .32)));
+    const dx = (gust.to[0] - gust.at[0] || .06) * 1.5;
+    const dy = gust.to[1] - gust.at[1];
+    const speed = force * 1.5 / Math.max(.035, Math.hypot(dx, dy));
+    x += dx * speed;
+    y += dy * speed;
+  }
+  return [clamp(x, -1.5, 1.5), clamp(y, -1.5, 1.5)];
+}
+
 function onStone([x, y]) {
   return terrain.stones.some(([u, v, w, h]) => ((x - u) / w) ** 2 + ((y - v) / h) ** 2 < 1);
 }

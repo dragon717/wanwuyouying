@@ -1,6 +1,7 @@
 import { InkScene } from './scene.js';
 import { LETTERING } from './ink-landing.js';
 import { clamp, inWater, projectOnInk } from './terrain.js';
+import { request } from '#world';
 import motifTerms from './motifs.json';
 import './lettering-fonts.css';
 import './style.css';
@@ -65,19 +66,6 @@ function motifFor(text) {
     if (match) return match[1];
   }
   return 'ink';
-}
-
-async function request(event, signal) {
-  const response = await fetch(event ? '/api/event' : '/api/state', {
-    ...(event && { method: 'POST', body: JSON.stringify(event), headers: { 'Content-Type': 'application/json' } }),
-    cache: 'no-store',
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(7000)]) : AbortSignal.timeout(7000),
-  });
-  if (!response.ok) {
-    const result = await response.json().catch(() => ({}));
-    throw new Error(result.error ?? '暂时连不上山水，请再试一次。');
-  }
-  return response.json();
 }
 
 function setBusy(value) {

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:site": "cargo build --locked --lib --release --target wasm32-unknown-unknown --target-dir ../server/target --manifest-path ../server/Cargo.toml && vite build --mode site --outDir ../dist --emptyOutDir",
     "test": "node --test"
   },
   "dependencies": {

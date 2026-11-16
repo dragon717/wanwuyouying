@@ -1,6 +1,3 @@
-mod valley;
-mod world;
-
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, State},
@@ -19,7 +16,7 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use tower_http::services::ServeDir;
-use world::{Event, World};
+use wanwuyouying_server::{Event, World};
 
 type SharedStore = Arc<Mutex<Store>>;
 

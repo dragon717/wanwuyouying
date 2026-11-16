@@ -14,4 +14,8 @@ macOS 双击 [启动游戏.command](启动游戏.command)，或在终端运行 `
 - 文字、落点与山谷变化保存在本项目的 `server/data/world.json`，归弦与重新打开都能接着玩。
 - 验证命令为 `cargo test --locked --manifest-path server/Cargo.toml`、`npm --prefix client test` 与 `npm --prefix client run build`。
 
+## ChatGPT 站点
+
+安装 `rustup target add wasm32-unknown-unknown` 后，运行 `npm --prefix client run build:site`，发布包位于 `dist/`。公开版在浏览器运行同一套 Rust 规则，每位访客的画卷保存在当前浏览器。
+
 界面、场景与意象贴图均使用 ImageGen 制作。详见 [美术提示词](docs/美术资产.md)。
